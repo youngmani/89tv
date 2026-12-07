@@ -130,8 +130,7 @@ function MappingOverviewImpl({
       else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
     });
     // When the current emote changes, or the rows around it do (a new filter); not on every choice.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentAlias, visible]);
+  }, [currentAlias, visible, PADDING, HEADING, GAP, ROW]);
 
   const jumpTo = (key: Key | undefined) => {
     const i = key === undefined ? undefined : indexOf.get(String(key));
