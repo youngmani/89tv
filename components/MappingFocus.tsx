@@ -132,7 +132,7 @@ export function MappingFocus({
   apply: ApplyState | undefined;
   /** The mapping's sort; each emote can override it. */
   defaultSort: SortBy;
-  onChoose: (choice: Choice, advance: boolean) => void;
+  onChoose: (choice: Choice) => void;
   onSearch: (opts: SearchOptions) => void;
   onNavigate: (delta: number) => void;
 }) {
@@ -165,10 +165,10 @@ export function MappingFocus({
     if (shouldIgnoreKey(e)) return;
     if (e.key === "ArrowLeft") onNavigate(-1);
     else if (e.key === "ArrowRight" || e.key === "Enter") onNavigate(1);
-    else if (e.key === "0") onChoose(baseline, true);
-    else if (e.key.toLowerCase() === "x") onChoose({ kind: mapped ? "remove" : "exclude" }, true);
+    else if (e.key === "0") onChoose(baseline);
+    else if (e.key.toLowerCase() === "x") onChoose({ kind: mapped ? "remove" : "exclude" });
     else if (/^[1-9]$/.test(e.key) && !loading && items[Number(e.key) - 1])
-      onChoose({ kind: "replace", emote: items[Number(e.key) - 1] }, true);
+      onChoose({ kind: "replace", emote: items[Number(e.key) - 1] });
     else return;
     e.preventDefault();
   });
@@ -328,7 +328,7 @@ export function MappingFocus({
             <Tile
               emote={previous.emote}
               selected={chosen?.id === previous.emote.id}
-              onSelect={() => onChoose({ kind: "replace", emote: previous.emote }, true)}
+              onSelect={() => onChoose({ kind: "replace", emote: previous.emote })}
               badge="previous"
               note="removed by an interrupted save"
               index={0}
@@ -339,7 +339,7 @@ export function MappingFocus({
             <Tile
               emote={source.emote}
               selected={choice.kind === "original" && !keepsCurrent}
-              onSelect={() => onChoose({ kind: "original" }, true)}
+              onSelect={() => onChoose({ kind: "original" })}
               badge="base"
               zeroWidth={source.flags.zeroWidth}
               hotkey={mapped ? undefined : "0"}
@@ -350,7 +350,7 @@ export function MappingFocus({
             <Tile
               emote={current}
               selected={keepsCurrent}
-              onSelect={() => onChoose({ kind: "keep" }, true)}
+              onSelect={() => onChoose({ kind: "keep" })}
               badge={current.deleted ? "current (deleted)" : "current"}
               zeroWidth={inTarget?.flags.zeroWidth}
               hotkey="0"
@@ -361,7 +361,7 @@ export function MappingFocus({
             <Tile
               emote={chosen}
               selected
-              onSelect={() => onChoose(choice, true)}
+              onSelect={() => onChoose(choice)}
               badge="chosen"
               index={chosenIndex}
             />
@@ -371,7 +371,7 @@ export function MappingFocus({
               key={e.id}
               emote={e}
               selected={chosen?.id === e.id}
-              onSelect={() => onChoose({ kind: "replace", emote: e }, true)}
+              onSelect={() => onChoose({ kind: "replace", emote: e })}
               isDisabled={loading}
               hotkey={i < 9 ? String(i + 1) : undefined}
               index={firstResultIndex + i}
@@ -444,7 +444,7 @@ export function MappingFocus({
           <ToggleButton
             className="btn danger"
             isSelected={choice.kind === "remove"}
-            onChange={() => onChoose({ kind: "remove" }, true)}
+            onChange={() => onChoose({ kind: "remove" })}
           >
             Remove from seasonal set <kbd aria-hidden>X</kbd>
           </ToggleButton>
@@ -452,7 +452,7 @@ export function MappingFocus({
           <ToggleButton
             className="btn danger"
             isSelected={choice.kind === "exclude"}
-            onChange={() => onChoose({ kind: "exclude" }, true)}
+            onChange={() => onChoose({ kind: "exclude" })}
           >
             Skip this emote <kbd aria-hidden>X</kbd>
           </ToggleButton>

@@ -247,6 +247,11 @@ function visibilityFor(steps: Step[], f: Filter, fs: FilterState): Visibility {
   return { visible, matching, first: first >= 0 ? first : null, rank, shown };
 }
 
+function findVisible(visible: boolean[], from: number, dir: 1 | -1) {
+  for (let i = from + dir; i >= 0 && i < visible.length; i += dir) if (visible[i]) return i;
+  return null;
+}
+
 type SaveDialog =
   | (DialogOptions & { kind?: undefined })
   | { kind: "saving"; confirmLabel?: undefined; dismissable?: undefined };
@@ -721,12 +726,10 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const rows = useMemo(() => session?.rows ?? [], [session]);
   const extras = useMemo(() => session?.extras ?? [], [session]);
   const steps = useMemo(() => session?.steps ?? [], [session]);
-  const stepCount = steps.length;
   const stepOfAlias = useCallback(
     (alias: string) => steps.findIndex((st) => stepAlias(st) === alias),
     [steps],
   );
-  const rowAtStep = useCallback((i: number) => stepRow(steps[i]), [steps]);
   const sections = useMemo(() => [...new Set(steps.map(stepSection))], [steps]);
   const mappedAliases = useMemo(
     () => new Set((session?.mapped ?? []).map((r) => r.alias)),
@@ -848,6 +851,13 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   // Search the emote on screen, then preload the next one so stepping forward is instant. To save search quota,
   // nothing is searched while the user flicks through cards (less than SETTLE_MS apart) or while the search
   // pacer has no free slot, and nothing is sent for a card the user has already left.
+  const nextRow = useMemo(() => {
+    const { visible } = visibility;
+    for (let i = findVisible(visible, index, 1); i !== null; i = findVisible(visible, i, 1)) {
+      const row = stepRow(steps[i]);
+      if (row) return row;
+    }
+  }, [steps, index, visibility]);
   const lastCardChange = useRef(0);
   useEffect(() => {
     if (!session) return;
@@ -856,13 +866,12 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     lastCardChange.current = now;
     let cancelled = false;
     const preloadNext = () => {
-      const next = rowAtStep(index + 1) ?? rowAtStep(index + 2); // skip over a summary step
-      if (cancelled || !next || searchPromises.current.has(next.alias)) return;
+      if (cancelled || !nextRow || searchPromises.current.has(nextRow.alias)) return;
       if (freeSearches() < 2) return;
-      ensureSearch(next).then((st) => {
+      ensureSearch(nextRow).then((st) => {
         for (const e of st.items) void preloadEmote(e, "large");
       });
-      void preloadEmote(next.emote, "large");
+      void preloadEmote(nextRow.emote, "large");
     };
     const searchNow = () => {
       if (cancelled) return;
@@ -878,12 +887,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       cancelled = true;
       clearTimeout(timer); // moved on before it ran: nothing is sent
     };
-  }, [session, current, index, rowAtStep, ensureSearch]);
+  }, [session, current, nextRow, ensureSearch]);
 
-  const findVisible = (from: number, dir: 1 | -1, visible: (i: number) => boolean) => {
-    for (let i = from + dir; i >= 0 && i < stepCount; i += dir) if (visible(i)) return i;
-    return null;
-  };
   const go = useCallback(
     (i: number) => {
       setNavIndex(i);
@@ -896,18 +901,17 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     const dir = delta < 0 ? -1 : 1;
     let at = index;
     for (let n = Math.abs(delta); n > 0; n--) {
-      const next = findVisible(at, dir, isStepVisible);
+      const next = findVisible(visibility.visible, at, dir);
       if (next === null) break;
       at = next;
     }
     go(at);
   };
 
-  const choose = (choice: Choice, advance: boolean) => {
+  const choose = (choice: Choice) => {
     const alias = stepAlias(step);
     if (!alias) return;
     setChoices((prev) => ({ ...prev, [alias]: choice }));
-    if (!advance) return;
     // Move on by what the filter will show once this pick is in: the pick can take this card (and, if it was the
     // section's last match, the section's done card) out of the filter. The next card still shown, else the
     // nearest one before it; with nothing left, the empty state shows.
@@ -915,8 +919,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       ...filterState,
       choices: { ...choices, [alias]: choice },
     });
-    const shown = (i: number) => after.visible[i] ?? false;
-    const to = findVisible(index, 1, shown) ?? findVisible(index, -1, shown);
+    const to = findVisible(after.visible, index, 1) ?? findVisible(after.visible, index, -1);
     if (to !== null) go(to);
   };
 
@@ -1339,8 +1342,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       .toLowerCase();
     return at >= 0 ? `${at + 1} of ${total} ${label}` : `not ${label}`;
   };
-  const canPrev = findVisible(index, -1, isStepVisible) !== null;
-  const canNext = findVisible(index, 1, isStepVisible) !== null;
+  const canPrev = findVisible(visibility.visible, index, -1) !== null;
+  const canNext = findVisible(visibility.visible, index, 1) !== null;
   const targetName = session?.target.name ?? "your seasonal set";
   const sectionSize: Record<Section, number> = {
     pending: pending.length,
