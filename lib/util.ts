@@ -17,11 +17,14 @@ export const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 
-/** Loads an image into the browser cache; resolves with whether it loaded. */
-export const preloadImage = (src: string) =>
+/**
+ * Loads an image into the browser cache; resolves with whether it loaded. Takes a srcset so the browser picks the same
+ * file as it would for an `<img>` with that srcset: how it chooses for a given pixel density varies between browsers.
+ */
+export const preloadImage = (srcSet: string) =>
   new Promise<boolean>((resolve) => {
     const img = new Image();
     img.addEventListener("load", () => resolve(true));
     img.addEventListener("error", () => resolve(false));
-    img.src = src;
+    img.srcset = srcSet;
   });

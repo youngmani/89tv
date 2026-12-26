@@ -8,7 +8,7 @@ import { preloadImage } from "@/lib/util";
 type Emote = Pick<EmoteSummary, "id" | "flags">;
 type Size = "small" | "large";
 
-/** 7TV scales for each size: at 1x pixel density, and at 2x and above. */
+/** 7TV scales for each size, offered to the browser as the 1x and 2x pixel density versions. */
 const SCALES = { small: [1, 2], large: [3, 4] } as const;
 
 /** AVIF is smaller, but animated AVIF isn't reliably supported (Safari), so animated emotes stay WebP. */
@@ -24,9 +24,7 @@ const srcSet = (id: string, size: Size, format: "avif" | "webp") =>
 const loadedSmall = new Map<string, string>();
 
 export const preloadEmote = (emote: Emote, size: Size) =>
-  preloadImage(
-    emoteImage(emote.id, SCALES[size][devicePixelRatio >= 1.5 ? 1 : 0], formatFor(emote)),
-  );
+  preloadImage(srcSet(emote.id, size, formatFor(emote)));
 
 /**
  * A 7TV emote. A large one first shows the emote's already-loaded small image, scaled up, while the large one loads
