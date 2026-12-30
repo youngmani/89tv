@@ -187,8 +187,10 @@ kbd {
 img {
   color: transparent;
 }
-/* Placeholder pulse for <Image> until it loads. Keep the duration in sync with CYCLE_MS in Image.tsx. */
-.img-loading {
+/* Placeholder pulse, for <Image> until it loads and for .skeleton shapes. Keep the duration in sync with CYCLE_MS in
+   Image.tsx. */
+.img-loading,
+.skeleton {
   background-color: var(--border);
   animation: img-loading 1.5s infinite ease-in-out;
 }
@@ -203,7 +205,8 @@ img {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .img-loading {
+  .img-loading,
+  .skeleton {
     animation: none;
   }
 }
@@ -288,13 +291,35 @@ picture > source {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  /* The avatar's height, so the row is as tall for a user without one. */
+  min-height: 1.625rem;
   margin-top: 0.5rem;
   font-size: 0.875rem;
 }
-.me img {
+html:not([data-signed-in]) .if-signed-in {
+  display: none;
+}
+.me img,
+.me .avatar {
   width: 1.625rem;
   height: 1.625rem;
   border-radius: 50%;
+}
+/* Placeholder bars that hold the real text, hidden, so they're exactly as wide as it, whichever font is showing. */
+.me .text {
+  line-height: 1;
+  color: transparent;
+  user-select: none;
+  border-radius: 0.25rem;
+  /* Each a little behind the one before, so the pulse moves across. */
+  animation-delay: -1.3s;
+}
+.me .name {
+  animation-delay: -1.4s;
+}
+/* The name from the last visit, set by the inline <head> script; about average length if there isn't one. */
+.me .name::before {
+  content: var(--username, "000000000");
 }
 
 /* ---------- Cards ---------- */

@@ -138,9 +138,9 @@ export function Spinner({
   );
 }
 
-export function LoadingCard({ message }: { message: string }) {
+export function LoadingCard({ message, className }: { message: string; className?: string }) {
   return (
-    <section className="card narrow center loading-card">
+    <section className={`card narrow center loading-card ${className ?? ""}`}>
       <Spinner label={message} />
       <p className="muted">{message}</p>
     </section>

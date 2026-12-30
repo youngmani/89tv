@@ -404,7 +404,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const signOut = useCallback(
     (reason?: string) => {
       accountCheck.current++;
-      storage.token.set(null);
+      storage.login.set(null);
+      document.documentElement.style.removeProperty("--username");
       setToken(null);
       setMe(null);
       setSets([]);
@@ -414,9 +415,15 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       // The in-progress mapping stays saved; pick it up again once the user is logged back in.
       setResume(storage.mapping.get());
       setLoadError(null);
+      setLoading(false);
     },
     [resetSession, storage],
   );
+  const username = me && (me.mainConnection?.platformDisplayName ?? me.id);
+  // Saved once 7TV has accepted the token, and again if the user's name changes.
+  useEffect(() => {
+    if (token && username) storage.login.set({ token, username });
+  }, [token, username, storage]);
   /** "Log in" in an expired-session error: closes the save modal if it's open, then back to the login screen. */
   const logInAgain = useCallback(() => {
     saveAnswer.current?.(false);
@@ -549,6 +556,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       const user = login?.me ?? me;
       const editable = login?.sets ?? sets;
       if (!t || !user) return;
+      // Signing out abandons this, so it can't put a session (or an error) in front of whoever logs in next.
+      const check = accountCheck.current;
+      const signedOut = () => check !== accountCheck.current;
       setLoading(true);
       setLoadError(null);
       setSourceLinkError(null);
@@ -557,6 +567,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       try {
         // Only a missing set (null) is the link's fault; a failed request is reported like any other, below.
         if (pastedSource && !(await api.fetchSetInfo(params.sourceId, t))) {
+          if (signedOut()) return;
           setSourceLinkError("No emote set found at that link.");
           return;
         }
@@ -566,6 +577,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
           api.fetchSetEmotes(params.sourceId, t),
           api.fetchSetEmotes(params.targetId, t),
         ]);
+        if (signedOut()) return;
         if (!source) throw new Error("Your base set no longer exists.");
         if (!target) throw new Error("Your seasonal set no longer exists.");
         if (!user.editableEmoteSetIds.includes(target.id))
@@ -644,9 +656,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         setSession(s);
         setResume(null);
       } catch (e) {
-        setLoadError(friendlyError(e));
+        if (!signedOut()) setLoadError(friendlyError(e));
       } finally {
-        setLoading(false);
+        if (!signedOut()) setLoading(false);
       }
     },
     [token, me, resetSession, setRemoved, runSearch, api, sets],
@@ -668,7 +680,6 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         return signOut(
           "Token rejected by 7TV. Run the command on 7tv.app again, then press Paste and log in.",
         );
-      storage.token.set(t);
       if (clearClipboardAfterLogin.current) {
         clearClipboardAfterLogin.current = false;
         // Overwrite the token on the clipboard so it can't be pasted on stream by accident.
@@ -702,7 +713,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   // ---- Bootstrap: saved token and any in-progress mapping ----
   // Reads browser storage once after hydration (it isn't available during the static prerender).
   const bootstrap = useEffectEvent(() => {
-    const savedToken = storage.token.get();
+    const savedToken = storage.login.get()?.token ?? null;
     setToken(savedToken);
     const saved = storage.mapping.get();
     if (saved) {
@@ -1545,30 +1556,33 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     <SiteHeader>
       {/* The demo's account is fake, so there's no user (or Sign out) to show; it gets its own action instead. */}
       {mode !== "live" && headerAction && <div className="me">{headerAction}</div>}
-      {me && mode === "live" && (
-        <div className="me">
-          {me.mainConnection?.platformAvatarUrl && (
-            <Image src={me.mainConnection.platformAvatarUrl} alt="" />
+      {/* While the token is being checked, placeholders hold the user's place so nothing below moves. Before hydration
+          it isn't known whether there is a token, so CSS decides, from what the inline <head> script found. */}
+      {mode === "live" && (!hydrated || me || (token && account !== "error")) && (
+        <div className={hydrated ? "me" : "me if-signed-in"}>
+          {me ? (
+            <>
+              {me.mainConnection?.platformAvatarUrl && (
+                <Image src={me.mainConnection.platformAvatarUrl} alt="" />
+              )}
+              <span>{username}</span>
+              <Button className="link-button" onPress={() => signOut()}>
+                Sign out
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="skeleton avatar" aria-hidden />
+              <span className="skeleton text name" aria-hidden />
+              <span className="skeleton text" aria-hidden>
+                Sign out
+              </span>
+            </>
           )}
-          <span>{me.mainConnection?.platformDisplayName ?? me.id}</span>
-          <Button className="link-button" onPress={() => signOut()}>
-            Sign out
-          </Button>
         </div>
       )}
     </SiteHeader>
   );
-
-  // Before hydration (and in the prerendered HTML) nothing below the header can be right yet.
-  if (!hydrated)
-    return (
-      <main>
-        {header}
-        <div className="fade-in-delayed">
-          <LoadingCard message="Loading…" />
-        </div>
-      </main>
-    );
 
   return (
     <LogInAgainContext.Provider value={logInAgain}>
@@ -1621,7 +1635,12 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
           </div>
         )}
 
-        {!token ? (
+        {/* The loading cards all sit in this one spot, so React keeps the same element (and its spinner keeps turning)
+            from one to the next. */}
+        {!hydrated ? (
+          // Before hydration (and in the prerendered HTML) nothing below the header can be right yet.
+          <LoadingCard message="Loading…" className="fade-in-delayed" />
+        ) : !token ? (
           <TokenGate
             onToken={(t) => {
               clearClipboardAfterLogin.current = true;
@@ -1872,30 +1891,23 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               </Sheet>
             </SheetOverlay>
           </>
-        ) : resume ? (
+        ) : resume && loadError ? (
           <section className="card narrow center stack">
-            {loadError ? (
-              <>
-                <p>Couldn&apos;t restore your previous session.</p>
-                <p className="error">
-                  <ErrorText message={loadError} />
-                </p>
-                <div className="buttons-row">
-                  <Button className="btn primary" onPress={() => void startMapping(resume, resume)}>
-                    Try again
-                  </Button>
-                  <Button className="btn ghost-danger" onPress={cancelMapping}>
-                    Start over
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="loading-card">
-                <Spinner label="Restoring your previous session" />
-                <p className="muted">Restoring your previous session…</p>
-              </div>
-            )}
+            <p>Couldn&apos;t restore your previous session.</p>
+            <p className="error">
+              <ErrorText message={loadError} />
+            </p>
+            <div className="buttons-row">
+              <Button className="btn primary" onPress={() => void startMapping(resume, resume)}>
+                Try again
+              </Button>
+              <Button className="btn ghost-danger" onPress={cancelMapping}>
+                Start over
+              </Button>
+            </div>
           </section>
+        ) : resume ? (
+          <LoadingCard message="Restoring your previous session…" />
         ) : account !== "ready" ? (
           <LoadingCard message="Loading your emote sets…" />
         ) : (

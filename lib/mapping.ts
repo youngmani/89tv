@@ -304,6 +304,7 @@ export function restoreKept(
 }
 
 const MAPPING_KEY = "89tv:mapping";
+const MAPPING_VERSION = 1;
 
 const isEmote = (e: unknown): e is EmoteSummary =>
   !!e && typeof e === "object" && typeof (e as EmoteSummary).id === "string";
@@ -318,10 +319,14 @@ function isPrank(p: unknown): p is Prank {
 
 // Saved by earlier versions too, so anything this version doesn't recognise is dropped rather than trusted.
 export function loadMapping(): MappingRecord | null {
-  const saved = load<MappingRecord | null>(MAPPING_KEY, null);
+  const saved = load<(MappingRecord & { version?: number }) | null>(MAPPING_KEY, null);
   if (!saved || typeof saved !== "object" || !(saved.theme in THEMES)) return null;
   const { prank, ...rest } = saved;
-  return isPrank(prank) ? { ...rest, prank } : rest;
+  const record = isPrank(prank) ? { ...rest, prank } : rest;
+  // Saved before entries had versions; otherwise the same as version 1.
+  if (saved.version === undefined) saveMapping(record);
+  return record;
 }
-export const saveMapping = (m: MappingRecord) => save(MAPPING_KEY, m);
+export const saveMapping = (m: MappingRecord) =>
+  save(MAPPING_KEY, { ...m, version: MAPPING_VERSION });
 export const clearMapping = () => save(MAPPING_KEY, null);

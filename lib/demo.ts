@@ -207,7 +207,7 @@ export function createDemoServices(seed: DemoSeed = DEMO_SEED): Services {
   return {
     mode: "demo",
     api,
-    storage: { token: noopSlot("demo"), mapping: noopSlot() },
+    storage: { login: noopSlot({ token: "demo" }), mapping: noopSlot() },
     // The pre-selected set is the Halloween one, whatever the date.
     initialSelection: { sourceId: DEMO_BASE_ID, targetId: demoSeasonalId(0), theme: "halloween" },
     changeDelay: (total) => {

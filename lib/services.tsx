@@ -3,7 +3,7 @@
 import { createContext, useContext } from "react";
 import { type MappingRecord, type Theme, clearMapping, loadMapping, saveMapping } from "./mapping";
 import * as seventv from "./seventv";
-import { load, save } from "./storage";
+import { type Login, loadLogin, saveLogin } from "./login";
 
 /**
  * Everything the app needs from the outside world, injected through context so /demo can swap pieces out.
@@ -35,7 +35,7 @@ export interface Services {
   mode: "live" | "demo";
   api: Api;
   storage: {
-    token: Slot<string>;
+    login: Slot<Login>;
     mapping: Slot<MappingRecord>;
   };
   /** Sets (and a theme, instead of the date's) to pre-select on the setup form when there's no in-progress mapping. */
@@ -60,14 +60,12 @@ export const liveApi: Api = {
   removeEmoteFromSet: seventv.removeEmoteFromSet,
 };
 
-const TOKEN_KEY = "89tv:token";
-
 export function createLiveServices(): Services {
   return {
     mode: "live",
     api: liveApi,
     storage: {
-      token: { get: () => load<string | null>(TOKEN_KEY, null), set: (v) => save(TOKEN_KEY, v) },
+      login: { get: loadLogin, set: saveLogin },
       mapping: { get: loadMapping, set: (v) => (v ? saveMapping(v) : clearMapping()) },
     },
     // The API client already paces set changes to stay under 7TV's rate limit.
