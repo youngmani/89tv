@@ -894,18 +894,21 @@ html:not([data-signed-in]) .if-signed-in {
   flex: 0 1 26.25rem;
 }
 /*
- * The emote in the header, a tile or the April Fools picker. A wide one uses the width there is; the height never
- * changes, so nothing around it moves. --ratio is the emote's shape, so it's the right size before it loads (if it
- * isn't known: square until then). An emote too wide for the full height gets padding above and below, so its loading
+ * Every emote but the sidebar's. A wide one uses the width there is (or --emote-max-width); the height never changes,
+ * so nothing above or below it moves. --ratio is the emote's shape, so it's the right size before it loads (if it isn't
+ * known: square until then). An emote too wide for the full height gets padding above and below, so its loading
  * placeholder is as tall as the picture will be.
  */
 .focus-title img,
 .tile img,
 .emote-option img {
   height: var(--emote-height);
-  max-width: 100%;
+  max-width: var(--emote-max-width, 100%);
   aspect-ratio: var(--ratio, auto 1);
-  padding-block: max(0px, (var(--emote-height) - 100% / var(--ratio, 1)) / 2);
+  padding-block: max(
+    0px,
+    (var(--emote-height) - var(--emote-max-width, 100%) / var(--ratio, 1)) / 2
+  );
   background-clip: content-box;
   object-fit: contain;
 }
@@ -918,22 +921,22 @@ html:not([data-signed-in]) .if-signed-in {
 .emote-option {
   --emote-height: 3.5rem;
 }
-/* An emote in a square slot, the same size whatever its shape. The padding fits the loading placeholder to the picture:
-   above and below for a wide emote, at the sides for a tall one. */
-.chip img,
-.focus-title .replacing img {
-  width: var(--emote-size);
-  height: var(--emote-size);
-  padding: max(0px, (var(--emote-size) - var(--emote-size) / var(--ratio, 1)) / 2)
-    max(0px, (var(--emote-size) - var(--emote-size) * var(--ratio, 1)) / 2);
+/* Part of a line of text, so it's kept to 2:1. */
+.replacing {
+  --emote-height: 1.125rem;
+  --emote-max-width: 2.25rem;
+}
+/* The sidebar's are all in the same square slot, so the names line up. The padding fits the loading placeholder to the
+   picture: above and below for a wide emote, at the sides for a tall one. */
+.chip img {
+  --size: 1.5rem;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  padding: max(0px, (var(--size) - var(--size) / var(--ratio, 1)) / 2)
+    max(0px, (var(--size) - var(--size) * var(--ratio, 1)) / 2);
   background-clip: content-box;
   object-fit: contain;
-}
-.chip {
-  --emote-size: 1.5rem;
-}
-.replacing {
-  --emote-size: 1.125rem;
 }
 /* Each emote gets half the row, whatever its shape, so the arrow stays in the middle. */
 .focus-images {
@@ -1127,9 +1130,6 @@ html:not([data-signed-in]) .if-signed-in {
 }
 .chip[data-hovered] {
   border-color: var(--border);
-}
-.chip img {
-  flex: none;
 }
 .chip .arrow {
   color: var(--muted);
