@@ -728,11 +728,6 @@ html:not([data-signed-in]) .if-signed-in {
   border-radius: 0.625rem;
   cursor: pointer;
 }
-.emote-option img {
-  width: 3.5rem;
-  height: 3.5rem;
-  object-fit: contain;
-}
 .emote-option .name {
   max-width: 100%;
   overflow: hidden;
@@ -898,30 +893,71 @@ html:not([data-signed-in]) .if-signed-in {
   min-width: 0;
   flex: 0 1 26.25rem;
 }
-.focus-title img {
-  width: 6rem;
-  height: 6rem;
+/*
+ * The emote in the header, a tile or the April Fools picker. A wide one uses the width there is; the height never
+ * changes, so nothing around it moves. --ratio is the emote's shape, so it's the right size before it loads (if it
+ * isn't known: square until then). An emote too wide for the full height gets padding above and below, so its loading
+ * placeholder is as tall as the picture will be.
+ */
+.focus-title img,
+.tile img,
+.emote-option img {
+  height: var(--emote-height);
+  max-width: 100%;
+  aspect-ratio: var(--ratio, auto 1);
+  padding-block: max(0px, (var(--emote-height) - 100% / var(--ratio, 1)) / 2);
+  background-clip: content-box;
   object-fit: contain;
 }
+.focus-title {
+  --emote-height: 6rem;
+}
+.tile {
+  --emote-height: 4rem;
+}
+.emote-option {
+  --emote-height: 3.5rem;
+}
+/* An emote in a square slot, the same size whatever its shape. The padding fits the loading placeholder to the picture:
+   above and below for a wide emote, at the sides for a tall one. */
+.chip img,
+.focus-title .replacing img {
+  width: var(--emote-size);
+  height: var(--emote-size);
+  padding: max(0px, (var(--emote-size) - var(--emote-size) / var(--ratio, 1)) / 2)
+    max(0px, (var(--emote-size) - var(--emote-size) * var(--ratio, 1)) / 2);
+  background-clip: content-box;
+  object-fit: contain;
+}
+.chip {
+  --emote-size: 1.5rem;
+}
+.replacing {
+  --emote-size: 1.125rem;
+}
+/* Each emote gets half the row, whatever its shape, so the arrow stays in the middle. */
 .focus-images {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 0.625rem;
-  max-width: 100%;
+  width: 100%;
 }
-.focus-images img {
-  min-width: 0;
-  flex: 0 1 6rem;
+/* The images are either direct children or in a <picture>. */
+.focus-images > img:first-child,
+.focus-images > :first-child img {
+  justify-self: end;
+}
+.focus-images > img:last-child,
+.focus-images > :last-child img {
+  justify-self: start;
 }
 .focus-images .arrow {
   color: var(--muted);
   font-size: 1.25rem;
-  flex: none;
 }
 .focus-title .replacing img {
   display: inline-block;
-  width: 1.125rem;
-  height: 1.125rem;
   vertical-align: -0.25rem;
 }
 .focus-title .alias {
@@ -993,11 +1029,6 @@ html:not([data-signed-in]) .if-signed-in {
 .tile[data-selected] {
   border-color: var(--accent);
   background: var(--accent-soft);
-}
-.tile img {
-  width: 4rem;
-  height: 4rem;
-  object-fit: contain;
 }
 .tile .name {
   font-size: 0.8125rem;
@@ -1098,9 +1129,6 @@ html:not([data-signed-in]) .if-signed-in {
   border-color: var(--border);
 }
 .chip img {
-  width: 1.5rem;
-  height: 1.5rem;
-  object-fit: contain;
   flex: none;
 }
 .chip .arrow {

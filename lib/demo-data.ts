@@ -16,6 +16,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01FYWNCE7G000BHTYM8E1XMV40",
           defaultName: "dumbass",
+          aspectRatio: 1.2519685039370079,
           deleted: false,
           tags: [],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -29,6 +30,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01FAK9C8MR0004HKF2ZK1YPQ5A",
           defaultName: "Chatting",
+          aspectRatio: 1,
           deleted: false,
           tags: [],
           flags: { animated: true, defaultZeroWidth: false, private: false },
@@ -42,6 +44,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01JJ0D0C2XWZ640NP4WJKB8MYX",
           defaultName: "Cooked",
+          aspectRatio: 1.46875,
           deleted: false,
           tags: ["wyay", "dn9n", "ome", "xqc", "flight", "forsen"],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -55,6 +58,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01F6MA6Y100002B6P5MWZ5D916",
           defaultName: "Hmm",
+          aspectRatio: 1,
           deleted: false,
           tags: [],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -68,6 +72,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01FZ975PV8000B4AWRZNMVNEXN",
           defaultName: "LOL",
+          aspectRatio: 2,
           deleted: false,
           tags: ["minion", "lol"],
           flags: { animated: true, defaultZeroWidth: false, private: false },
@@ -81,6 +86,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01F22WE74G000F9Q0G00A2DE8N",
           defaultName: "LULW",
+          aspectRatio: 0.8828125,
           deleted: false,
           tags: [],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -94,6 +100,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01FS5ZCFG0000500DPPCXJWCP8",
           defaultName: "o7",
+          aspectRatio: 1.2734375,
           deleted: false,
           tags: [],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -107,6 +114,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01EZTD6KQ800012PTN006Q50PV",
           defaultName: "Pepega",
+          aspectRatio: 1,
           deleted: false,
           tags: [],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -120,6 +128,7 @@ export const DEMO_SEED: DemoSeed = {
         emote: {
           id: "01FN8W1EP8000EXJQ7MWJVSDMP",
           defaultName: "ReallyMad",
+          aspectRatio: 1.0546875,
           deleted: false,
           tags: ["xylipizdish", "mad", "angry", "really", "grr", "grrrr"],
           flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -140,6 +149,7 @@ export const DEMO_SEED: DemoSeed = {
           emote: {
             id: "01GDEKA3VG00024RGDR8VKPA5K",
             defaultName: "Chatting",
+            aspectRatio: 0.8767123287671232,
             deleted: false,
             tags: ["chatting", "pumpkin", "halloween"],
             flags: { animated: true, defaultZeroWidth: false, private: false },
@@ -153,6 +163,7 @@ export const DEMO_SEED: DemoSeed = {
           emote: {
             id: "01GE9PHHR80006MCY6R6BPT8G6",
             defaultName: "Hmm",
+            aspectRatio: 1,
             deleted: false,
             tags: ["hmm", "hmmm"],
             flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -166,6 +177,7 @@ export const DEMO_SEED: DemoSeed = {
           emote: {
             id: "01GEYG0AC00007VKAEFZEJMGFK",
             defaultName: "Pepega",
+            aspectRatio: 1.3061224489795917,
             deleted: false,
             tags: ["spooky", "zombie", "pepege", "halloween", "october", "halloween2022"],
             flags: { animated: false, defaultZeroWidth: false, private: false },
@@ -179,6 +191,7 @@ export const DEMO_SEED: DemoSeed = {
           emote: {
             id: "01FKERQN08000CCCJ7DMGD1GH1",
             defaultName: "WitchHat",
+            aspectRatio: 1,
             deleted: false,
             tags: ["witch", "hat", "halloween"],
             flags: { animated: false, defaultZeroWidth: true, private: false },

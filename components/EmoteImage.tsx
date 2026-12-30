@@ -1,11 +1,11 @@
 "use client";
 
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, type CSSProperties, useEffect, useState } from "react";
 import { Image } from "@/components/Image";
 import { type EmoteSummary, emoteImage } from "@/lib/seventv";
 import { preloadImage } from "@/lib/util";
 
-type Emote = Pick<EmoteSummary, "id" | "flags">;
+type Emote = Pick<EmoteSummary, "id" | "flags" | "aspectRatio">;
 type Size = "small" | "large";
 
 /** 7TV scales for each size, offered to the browser as the 1x and 2x pixel density versions. */
@@ -29,17 +29,18 @@ export const preloadEmote = (emote: Emote, size: Size) =>
 /**
  * A 7TV emote. A large one first shows the emote's already-loaded small image, scaled up, while the large one loads
  * out of view (an animated image starts playing before it has finished loading, out of step with the small one), and
- * keeps showing it if the large one fails.
+ * keeps showing it if the large one fails. `--ratio` lets the CSS give it the emote's shape before it has loaded.
  */
 export function EmoteImage({
   emote,
   size,
   className,
-  style,
+  style: baseStyle,
   onLoad,
   ...props
 }: Omit<ComponentProps<typeof Image>, "src" | "srcSet"> & { emote: Emote; size: Size }) {
   const src = emoteImage(emote.id, SCALES[size][0], "webp");
+  const style = { "--ratio": emote.aspectRatio, ...baseStyle } as CSSProperties;
   const small = size === "large" ? loadedSmall.get(emote.id) : undefined;
   const [ready, setReady] = useState<{ src: string; loaded: boolean }>();
   const waiting = !!small && ready?.src !== src;

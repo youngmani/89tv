@@ -164,6 +164,8 @@ export async function gql<T>(
 export interface EmoteSummary {
   id: string;
   defaultName: string;
+  /** Width / height. Missing from picks in a mapping saved before this was requested. */
+  aspectRatio?: number;
   /** Deleted emotes stay listed in sets but don't count towards capacity. */
   deleted: boolean;
   tags: string[];
@@ -271,7 +273,7 @@ export const platformName = (platform: string) => PLATFORM_NAMES[platform] ?? pl
 
 // ---------- Queries ----------
 
-const EMOTE_FIELDS = `id defaultName deleted tags flags { animated defaultZeroWidth private } ownerId owner { mainConnection { platformDisplayName } }`;
+const EMOTE_FIELDS = `id defaultName aspectRatio deleted tags flags { animated defaultZeroWidth private } ownerId owner { mainConnection { platformDisplayName } }`;
 const SET_INFO_FIELDS = `id name capacity ownerId owner { mainConnection { platformDisplayName } } emotes(page: 1, perPage: 1) { totalCount }`;
 
 export async function fetchMe(token: string): Promise<Me | null> {
