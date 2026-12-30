@@ -190,6 +190,18 @@ export interface Me {
   editableEmoteSetIds: string[];
 }
 
+/** A user in search results. Their names come from the accounts they've linked, so they aren't unique across 7TV. */
+export interface UserSummary {
+  id: string;
+  mainConnection: { platformDisplayName: string; platformAvatarUrl: string | null } | null;
+  connections: { platform: string; platformUsername: string }[];
+}
+
+export interface UserSearchResult extends UserSummary {
+  /** Whether one of their names is exactly what was searched for (ignoring case). */
+  exact: boolean;
+}
+
 export type SortBy =
   | "TOP_ALL_TIME"
   | "TOP_MONTHLY"
@@ -229,6 +241,22 @@ export function parseSetId(input: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
+/** A user ID from a bare ID or a profile link (7tv.app/users/<id>). Names never match: they're under 26 characters. */
+export function parseUserId(input: string): string | null {
+  const t = input.trim();
+  const bare = t.match(/^([0-9A-HJKMNP-TV-Z]{26})$/i);
+  const link = t.match(/\/users\/([0-9A-HJKMNP-TV-Z]{26})(?![0-9A-Z])/i);
+  return (bare?.[1] ?? link?.[1])?.toUpperCase() ?? null;
+}
+
+const PLATFORM_NAMES: Record<string, string> = {
+  TWITCH: "Twitch",
+  DISCORD: "Discord",
+  GOOGLE: "YouTube",
+  KICK: "Kick",
+};
+export const platformName = (platform: string) => PLATFORM_NAMES[platform] ?? platform;
+
 // ---------- Queries ----------
 
 const EMOTE_FIELDS = `id defaultName deleted tags flags { animated defaultZeroWidth private } ownerId owner { mainConnection { platformDisplayName } }`;
@@ -263,6 +291,62 @@ export async function fetchSetInfo(
     token,
   );
   return d.emoteSets.emoteSet;
+}
+
+const USERS_SHOWN = 8;
+
+/**
+ * Users by name on any linked platform. 7TV's search is fuzzy, so users with exactly this name are put first. Shares
+ * the search quota with emote searches.
+ */
+export async function searchUsers(
+  query: string,
+  token?: string | null,
+): Promise<UserSearchResult[]> {
+  const d = await gql<{ users: { search: { items: UserSummary[] } } }>(
+    `query UserSearch($query: String!, $perPage: Int) { users { search(query: $query, page: 1, perPage: $perPage) {
+      items { id mainConnection { platformDisplayName platformAvatarUrl } connections { platform platformUsername } }
+    } } }`,
+    { query: query.slice(0, 100), perPage: 50 },
+    token,
+    "search",
+  );
+  const name = query.toLowerCase();
+  const exact = (u: UserSummary) =>
+    u.connections.some((c) => c.platformUsername.toLowerCase() === name) ||
+    u.mainConnection?.platformDisplayName.toLowerCase() === name;
+  return d.users.search.items
+    .map((u) => Object.assign(u, { exact: exact(u) }))
+    .sort((a, b) => Number(b.exact) - Number(a.exact))
+    .slice(0, USERS_SHOWN);
+}
+
+/** The regular emote sets a user owns (not their personal set), or null if there's no such user. */
+export async function fetchUserSets(
+  userId: string,
+  token?: string | null,
+): Promise<{ name: string; sets: EmoteSetInfo[] } | null> {
+  const d = await gql<{
+    users: {
+      user: {
+        mainConnection: { platformDisplayName: string } | null;
+        ownedEmoteSets: (EmoteSetInfo & { kind: string })[];
+      } | null;
+    };
+  }>(
+    `query UserSets($id: Id!) { users { user(id: $id) {
+      mainConnection { platformDisplayName } ownedEmoteSets { kind ${SET_INFO_FIELDS} }
+    } } }`,
+    { id: userId },
+    token,
+  );
+  const user = d.users.user;
+  return (
+    user && {
+      name: user.mainConnection?.platformDisplayName ?? "This user",
+      sets: user.ownedEmoteSets.filter((s) => s.kind === "NORMAL"),
+    }
+  );
 }
 
 export async function fetchSetEmotes(id: string, token?: string | null): Promise<SetEmote[]> {

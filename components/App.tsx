@@ -21,6 +21,7 @@ import {
   Text,
   TextField,
 } from "react-aria-components";
+import { CopyPicks } from "@/components/CopyPicks";
 import { type DialogOptions, DialogContent, ModalShell, useDialog } from "@/components/Dialog";
 import { Image } from "@/components/Image";
 import { MappingFocus } from "@/components/MappingFocus";
@@ -326,6 +327,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const [runLeft, setRunLeft] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
   const [listOpen, setListOpen] = useState(false);
+  /** The "Copy seasonal picks" modal. */
+  const [copyOpen, setCopyOpen] = useState(false);
   /**
    * Whether the drawer was opened by touch. Only touch can swipe it away (a drag is a scroll), so that shows the
    * drag handle; a mouse, pen or keyboard gets a close button instead.
@@ -392,6 +395,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     setSaveDialog(null);
     setFilter("all");
     setListOpen(false);
+    setCopyOpen(false);
     setTargetEntries({});
     removedRef.current = {};
     setRemovedState({});
@@ -560,7 +564,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       if (pastedSource) {
         const found = await api.fetchSetInfo(params.sourceId, t).catch(() => null);
         if (!found) {
-          setSourceLinkError("No emote set found at that link. Check it and try again.");
+          setSourceLinkError("No emote set found at that link.");
           setLoading(false);
           return;
         }
@@ -1667,6 +1671,16 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
                     Shuffle again
                   </Button>
                 )}
+                {/* A prank already decides every emote, so there's nothing to copy into it. */}
+                {!session.params.prank && rows.length > 0 && (
+                  <Button
+                    className="btn"
+                    isDisabled={preparing || applying}
+                    onPress={() => setCopyOpen(true)}
+                  >
+                    Copy seasonal picks…
+                  </Button>
+                )}
                 <Button className="btn ghost-danger" isDisabled={applying} onPress={cancelMapping}>
                   Start over
                 </Button>
@@ -1767,6 +1781,25 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
                 )}
               </div>
             </div>
+            <ModalShell
+              isOpen={copyOpen}
+              dismissable
+              alert={false}
+              onDismiss={() => setCopyOpen(false)}
+            >
+              <CopyPicks
+                token={token}
+                userId={me.id}
+                sets={orderedSets}
+                source={session.source}
+                target={session.target}
+                rows={rows}
+                choices={choices}
+                targetEntries={targetEntries}
+                onCopy={(copied) => setChoices((prev) => ({ ...prev, ...copied }))}
+                onClose={() => setCopyOpen(false)}
+              />
+            </ModalShell>
             <SheetOverlay position="left" isOpen={listOpen} onOpenChange={setListOpen}>
               <SheetBackdrop swipeAnimation="sheet-backdrop" />
               <Sheet overscrollPadding stackAnimation="sheet-scale-back">
@@ -1821,6 +1854,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               label="Base set"
               description="Read-only source"
               sets={orderedSets}
+              userId={me.id}
+              showCapacity
               value={sourceId}
               onChange={(id) => {
                 setSourceId(id);
@@ -1833,6 +1868,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               label="Seasonal set"
               description="Changes are saved here"
               sets={orderedSets}
+              userId={me.id}
+              showCapacity
               value={targetId}
               onChange={(id) => {
                 setTargetId(id);

@@ -165,6 +165,9 @@ export function createDemoServices(seed: DemoSeed = DEMO_SEED): Services {
       for (const e of entries) store.remember(e.emote);
       return entries;
     },
+    // Real users; the demo account itself isn't one. Without the demo's fake token, like every live request here.
+    searchUsers: (query) => liveApi.searchUsers(query),
+    fetchUserSets: (userId) => liveApi.fetchUserSets(userId),
     searchEmotes: async (p, token, signal) => {
       const demoTarget = p.targetSetId && store.has(p.targetSetId);
       const res = await liveApi.searchEmotes(

@@ -2,15 +2,41 @@
 
 import { useState } from "react";
 import { FieldError, Input, Label, TextField } from "react-aria-components";
-import { SelectField } from "@/components/ui";
+import { SelectField, type SelectSection } from "@/components/ui";
 import { type EmoteSetInfo, parseSetId } from "@/lib/seventv";
+import { plural } from "@/lib/util";
 
 const CUSTOM = "__custom__";
 
-export function setLabel(s: EmoteSetInfo) {
-  const owner = s.owner?.mainConnection?.platformDisplayName;
-  const cap = s.capacity ? `/${s.capacity}` : "";
-  return `${s.name}${owner ? ` - ${owner}` : ""} (${s.emotes.totalCount}${cap})`;
+/** Groups sets by the channel that owns them, in the order given. `userId`'s own are titled "Your sets". */
+function sectionsByOwner(
+  sets: EmoteSetInfo[],
+  userId: string | undefined,
+  showCapacity: boolean,
+  disabledId: string | null | undefined,
+) {
+  const sections = new Map<string, SelectSection>();
+  for (const s of sets) {
+    const mine = !!userId && s.ownerId === userId;
+    const owner = s.owner?.mainConnection?.platformDisplayName;
+    const key = `owner:${s.ownerId}`;
+    const section = sections.get(key) ?? {
+      id: key,
+      title: mine ? "Your sets" : (owner ?? "Other sets"),
+      items: [],
+    };
+    sections.set(key, section);
+    const count = s.emotes.totalCount;
+    const used = showCapacity && s.capacity ? `${count}/${s.capacity}` : null;
+    section.items.push({
+      id: s.id,
+      label: s.name,
+      detail: used ?? plural(count, "emote"),
+      valueLabel: `${s.name}${owner && !mine ? ` · ${owner}` : ""}${used ? ` (${used})` : ""}`,
+      isDisabled: s.id === disabledId,
+    });
+  }
+  return [...sections.values()];
 }
 
 /**
@@ -26,6 +52,8 @@ export function SetPicker({
   allowCustom,
   disabledId,
   linkError,
+  userId,
+  showCapacity = false,
 }: {
   label: string;
   description?: string;
@@ -36,6 +64,10 @@ export function SetPicker({
   disabledId?: string | null;
   /** A problem found when the pasted link was checked with 7TV (only happens on submit). */
   linkError?: string | null;
+  /** The logged-in user, to tell their own sets from other channels'. */
+  userId?: string;
+  /** Show how full each set is, rather than just how many emotes it has. */
+  showCapacity?: boolean;
 }) {
   const [customChosen, setCustomChosen] = useState(false);
   const [text, setText] = useState<string | null>(null);
@@ -52,23 +84,22 @@ export function SetPicker({
     ? "Paste a link to an emote set."
     : parseSetId(raw)
       ? null
-      : "That isn't an emote set link. It should look like https://7tv.app/emote-sets/01H…";
+      : "Invalid emote set link.";
   const error = (touched ? localError : null) ?? linkError ?? null;
 
-  const items = sets.map((s) => ({
-    id: s.id,
-    label: setLabel(s),
-    isDisabled: s.id === disabledId,
-  }));
+  const sections = sectionsByOwner(sets, userId, showCapacity, disabledId);
   if (allowCustom)
-    items.push({ id: CUSTOM, label: "Any other set (paste a link)…", isDisabled: false });
+    sections.push({
+      id: "custom",
+      items: [{ id: CUSTOM, label: "Any other set (paste a link)…" }],
+    });
 
   return (
     <div className="field-group">
       <SelectField
         label={label}
         description={description}
-        items={items}
+        sections={sections}
         placeholder="Choose a set…"
         value={custom ? CUSTOM : inList ? value : null}
         onChange={(id) => {

@@ -1,4 +1,10 @@
-import type { EmoteSummary, SearchResult, SetEmote, SortBy } from "./seventv";
+import {
+  type EmoteSummary,
+  type SearchResult,
+  type SetEmote,
+  type SortBy,
+  canAddTo,
+} from "./seventv";
 import { load, save } from "./storage";
 import type { Section } from "./steps";
 
@@ -202,6 +208,63 @@ export function prankChoices(prank: Prank, rows: PrankRows): Record<string, Choi
   });
   return choices;
 }
+
+// ---------- Copying picks from another pair of sets ----------
+
+/**
+ * The seasonal picks an existing pair of sets holds: base emote ID → its seasonal emote. Within the pair, a seasonal
+ * emote belongs to the base emote with the same name. Emotes that are the same in both sets aren't picks. If the base
+ * set has an emote under several names, the first one with a pick counts.
+ */
+export function picksBetween(base: SetEmote[], seasonal: SetEmote[]): Map<string, EmoteSummary> {
+  const seasonalByName = new Map(seasonal.map((e) => [e.alias, e.emote]));
+  const picks = new Map<string, EmoteSummary>();
+  for (const { alias, emote } of base) {
+    const pick = seasonalByName.get(alias);
+    if (pick && pick.id !== emote.id && !picks.has(emote.id)) picks.set(emote.id, pick);
+  }
+  return picks;
+}
+
+export interface CopyPlan {
+  /** For names that would otherwise be copied as-is (by default, by choice, or already in the target that way). */
+  additions: Record<string, Choice>;
+  /** For names that have a different seasonal emote (picked, or already in the target), or are skipped or removed. */
+  conflicts: Record<string, Choice>;
+  /** Names that already end up with the copied pick. */
+  unchanged: number;
+  /** Picks 7TV won't add to the target (deleted, or someone else's private emote). */
+  unavailable: number;
+}
+
+/** Works out what copying `picks` would do to the base emotes in `rows`, matching by emote ID only (never by name). */
+export function planCopy(
+  picks: Map<string, EmoteSummary>,
+  rows: SetEmote[],
+  choices: Record<string, Choice>,
+  /** What the target holds under each name now. */
+  current: Record<string, SetEmote>,
+  targetOwnerId: string | null,
+): CopyPlan {
+  const plan: CopyPlan = { additions: {}, conflicts: {}, unchanged: 0, unavailable: 0 };
+  for (const row of rows) {
+    const pick = picks.get(row.emote.id);
+    if (!pick) continue;
+    const cur = current[row.alias];
+    const now = outcome(row, choices[row.alias] ?? (cur ? KEEP : ORIGINAL), cur);
+    const nowId = "emote" in now ? now.emote.id : null;
+    const inTarget = cur?.emote.id === pick.id;
+    if (nowId === pick.id) plan.unchanged++;
+    else if (!inTarget && !canAddTo(pick, targetOwnerId)) plan.unavailable++;
+    else
+      (nowId === row.emote.id ? plan.additions : plan.conflicts)[row.alias] = inTarget
+        ? KEEP
+        : { kind: "replace", emote: pick };
+  }
+  return plan;
+}
+
+// ---------- Saving the in-progress mapping ----------
 
 /**
  * A mapping is "in progress" from the moment the user starts it until they cancel it or every emote
