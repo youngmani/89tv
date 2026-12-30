@@ -294,6 +294,7 @@ function ConflictStep({
 }) {
   const names = Object.keys(plan.conflicts);
   const additions = Object.keys(plan.additions).length;
+  const others = plural(additions, "other emote");
   const extra = names.length - NAMES_SHOWN;
   const shown = extra > 0 ? [...names.slice(0, NAMES_SHOWN), `${extra} more`] : names;
   return (
@@ -312,23 +313,18 @@ function ConflictStep({
       >
         <RadioField value="current">
           <RadioButton className="choice">
-            <b>Keep my picks</b>
+            <b>Keep my existing picks</b>
             <span className="muted small">
-              {additions
-                ? additions === 1
-                  ? "Only 1 other emote will be copied."
-                  : `Only the other ${additions} emotes will be copied.`
-                : "Nothing will be copied."}
+              {additions ? `${others} will still be copied.` : "There's nothing else to copy."}
             </span>
           </RadioButton>
         </RadioField>
         <RadioField value="copied">
           <RadioButton className="choice">
-            <b>Overwrite my picks</b>
+            <b>Replace my existing picks</b>
             <span className="muted small">
-              {additions
-                ? `All ${additions + names.length} emotes will be copied.`
-                : `${plural(names.length, "emote")} will be replaced.`}
+              {names.length === 1 ? "This one" : `These ${names.length}`} will be replaced
+              {additions ? `, and ${others} will be copied.` : "."}
             </span>
           </RadioButton>
         </RadioField>
