@@ -3,13 +3,13 @@
 import { useLayoutEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { Link } from "@/components/Link";
-import { THEMES, type Theme, loadMapping, themeForDate } from "@/lib/mapping";
+import { THEMES, type Theme, savedMapping, themeForDate } from "@/lib/mapping";
 
 // Same choice as the inline <head> script in app/layout.tsx.
 function startupTheme(): Theme {
   if (location.pathname.startsWith("/demo")) return "halloween";
   try {
-    return loadMapping()?.theme ?? themeForDate();
+    return savedMapping.get()?.theme ?? themeForDate();
   } catch {
     // Reading the saved mapping may be what failed; the date's theme still works.
     return themeForDate();

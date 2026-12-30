@@ -6,7 +6,7 @@ import {
   type SortBy,
   canAddTo,
 } from "./seventv";
-import { load, save } from "./storage";
+import { savedEntry } from "./storage";
 import type { Section } from "./steps";
 
 /**
@@ -303,9 +303,6 @@ export function restoreKept(
   return next;
 }
 
-const MAPPING_KEY = "89tv:mapping";
-const MAPPING_VERSION = 1;
-
 const isEmote = (e: unknown): e is EmoteSummary =>
   !!e && typeof e === "object" && typeof (e as EmoteSummary).id === "string";
 
@@ -317,16 +314,12 @@ function isPrank(p: unknown): p is Prank {
   return kind === "shuffle" || (kind === "single" && isEmote(emote));
 }
 
-// Saved by earlier versions too, so anything this version doesn't recognise is dropped rather than trusted.
-export function loadMapping(): MappingRecord | null {
-  const saved = load<(MappingRecord & { version?: number }) | null>(MAPPING_KEY, null);
-  if (!saved || typeof saved !== "object" || !(saved.theme in THEMES)) return null;
-  const { prank, ...rest } = saved;
-  const record = isPrank(prank) ? { ...rest, prank } : rest;
-  // Saved before entries had versions; otherwise the same as version 1.
-  if (saved.version === undefined) saveMapping(record);
-  return record;
-}
-export const saveMapping = (m: MappingRecord) =>
-  save(MAPPING_KEY, { ...m, version: MAPPING_VERSION });
-export const clearMapping = () => save(MAPPING_KEY, null);
+// The inline <head> script in app/layout.tsx reads this key too.
+export const savedMapping = savedEntry<MappingRecord>("89tv:mapping")
+  // Nothing changed but the version number.
+  .upgrade((data) => data)
+  .parse((data) => {
+    const { prank, ...rest } = data as MappingRecord;
+    if (!(rest.theme in THEMES)) return null;
+    return isPrank(prank) ? { ...rest, prank } : rest;
+  });

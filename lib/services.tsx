@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import { type MappingRecord, type Theme, clearMapping, loadMapping, saveMapping } from "./mapping";
+import { type Login, savedLogin } from "./login";
+import { type MappingRecord, type Theme, savedMapping } from "./mapping";
 import * as seventv from "./seventv";
-import { type Login, loadLogin, saveLogin } from "./login";
+import type { Slot } from "./storage";
 
 /**
  * Everything the app needs from the outside world, injected through context so /demo can swap pieces out.
@@ -24,11 +25,6 @@ export interface Api {
   fetchEmoteById: typeof seventv.fetchEmoteById;
   addEmoteToSet: typeof seventv.addEmoteToSet;
   removeEmoteFromSet: typeof seventv.removeEmoteFromSet;
-}
-
-export interface Slot<T> {
-  get(): T | null;
-  set(value: T | null): void;
 }
 
 export interface Services {
@@ -64,10 +60,7 @@ export function createLiveServices(): Services {
   return {
     mode: "live",
     api: liveApi,
-    storage: {
-      login: { get: loadLogin, set: saveLogin },
-      mapping: { get: loadMapping, set: (v) => (v ? saveMapping(v) : clearMapping()) },
-    },
+    storage: { login: savedLogin, mapping: savedMapping },
     // The API client already paces set changes to stay under 7TV's rate limit.
     changeDelay: () => 0,
     saveTime: seventv.setChangeTime,

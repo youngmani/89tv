@@ -77,6 +77,7 @@ import {
 } from "@/lib/seventv";
 import { type Section, type Step, buildSteps, stepAlias, stepRow, stepSection } from "@/lib/steps";
 import { useServices } from "@/lib/services";
+import { NewerVersionError } from "@/lib/storage";
 import { listOf, plural, sleep } from "@/lib/util";
 
 type Filter = "all" | "replace" | "original" | "exclude" | "changed" | "remove" | "errors";
@@ -262,6 +263,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   // Stable for the page's lifetime (created once), so depending on these never re-runs effects/callbacks.
   const { api, storage, mode, initialSelection, changeDelay, saveTime } = useServices();
   const [hydrated, setHydrated] = useState(false);
+  /** This page is an older version of the app than the one that saved what's in the browser's storage. */
+  const [outdated, setOutdated] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -413,7 +416,12 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       resetSession();
       setAuthError(reason ?? null);
       // The in-progress mapping stays saved; pick it up again once the user is logged back in.
-      setResume(storage.mapping.get());
+      try {
+        setResume(storage.mapping.get());
+      } catch (e) {
+        if (!(e instanceof NewerVersionError)) throw e;
+        setOutdated(true);
+      }
       setLoadError(null);
       setLoading(false);
     },
@@ -713,9 +721,20 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   // ---- Bootstrap: saved token and any in-progress mapping ----
   // Reads browser storage once after hydration (it isn't available during the static prerender).
   const bootstrap = useEffectEvent(() => {
-    const savedToken = storage.login.get()?.token ?? null;
+    let savedToken: string | null = null;
+    let saved: MappingRecord | null = null;
+    try {
+      savedToken = storage.login.get()?.token ?? null;
+      saved = storage.mapping.get();
+    } catch (e) {
+      if (!(e instanceof NewerVersionError)) throw e;
+      // Go no further: logging in or starting a mapping would overwrite it.
+      setOutdated(true);
+      setTheme(themeForDate());
+      setHydrated(true);
+      return;
+    }
     setToken(savedToken);
-    const saved = storage.mapping.get();
     if (saved) {
       setSourceId(saved.sourceId);
       setTargetId(saved.targetId);
@@ -808,6 +827,20 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     resetSession();
     setResume(null);
     setLoadError(null);
+  };
+
+  /** The way out if there's no newer version to reload into (say, it was rolled back). */
+  const discardSaved = async () => {
+    const ok = await ask({
+      title: "Delete saved data?",
+      body: "You'll be logged out, and any seasonal emote picks you haven't saved to 7TV will be lost.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    storage.login.set(null);
+    storage.mapping.set(null);
+    setOutdated(false);
   };
 
   // ---- April Fools ----
@@ -1640,6 +1673,22 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         {!hydrated ? (
           // Before hydration (and in the prerendered HTML) nothing below the header can be right yet.
           <LoadingCard message="Loading…" className="fade-in-delayed" />
+        ) : outdated ? (
+          <section className="card narrow center stack" role="alert">
+            <h2>89TV has been updated</h2>
+            <p>
+              This page is an older version, so it can&apos;t open what the newer one saved in your
+              browser. Reload to update.
+            </p>
+            <div className="buttons-row">
+              <Button className="btn primary" onPress={() => window.location.reload()}>
+                Reload
+              </Button>
+              <Button className="btn ghost-danger" onPress={discardSaved}>
+                Delete saved data
+              </Button>
+            </div>
+          </section>
         ) : !token ? (
           <TokenGate
             onToken={(t) => {

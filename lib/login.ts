@@ -1,4 +1,4 @@
-import { load, save } from "./storage";
+import { type Slot, savedEntry } from "./storage";
 
 export interface Login {
   token: string;
@@ -6,29 +6,44 @@ export interface Login {
   username?: string;
 }
 
-// The inline <head> script in app/layout.tsx reads both of these too.
-const LOGIN_KEY = "89tv:login";
-/** Where the token was saved, as a plain string, before entries had versions. */
-const OLD_TOKEN_KEY = "89tv:token";
+// The inline <head> script in app/layout.tsx reads both of these keys too.
+const KEY = "89tv:login";
+/** Where the token was saved before entries had versions. */
+const OLD_KEY = "89tv:token";
 
-const LOGIN_VERSION = 1;
+const entry = savedEntry<string>(KEY)
+  // Only the token was saved, as a plain string.
+  .upgrade((token): Login => ({ token }))
+  .parse(({ token, username }) => {
+    if (typeof token !== "string" || !token) return null;
+    return {
+      token,
+      username: typeof username === "string" ? username : undefined,
+    };
+  });
 
-export function saveLogin(login: Login | null) {
-  save(OLD_TOKEN_KEY, null);
-  save(LOGIN_KEY, login && { ...login, version: LOGIN_VERSION });
-}
-
-export function loadLogin(): Login | null {
-  // Moving the old token removes it, so if there's one here, it's newer than any saved login: it's from a tab still
-  // running the old version.
-  const oldToken = load<unknown>(OLD_TOKEN_KEY, null);
-  if (typeof oldToken === "string" && oldToken) {
-    const login = { token: oldToken };
-    saveLogin(login);
-    return login;
+/**
+ * Moves a token saved under the old key to the new one, as version 0 of the login. It replaces any login there: moving
+ * it removes the old key, so one that's back is newer, from a tab still running the old version.
+ */
+function moveOldToken() {
+  try {
+    const old = window.localStorage.getItem(OLD_KEY);
+    if (old === null) return;
+    window.localStorage.setItem(KEY, old);
+    window.localStorage.removeItem(OLD_KEY);
+  } catch {
+    /* ignore */
   }
-  const saved = load<Partial<Login> | null>(LOGIN_KEY, null);
-  if (typeof saved?.token !== "string" || !saved.token) return null;
-  const { token, username } = saved;
-  return { token, username: typeof username === "string" ? username : undefined };
 }
+
+export const savedLogin: Slot<Login> = {
+  get: () => {
+    moveOldToken();
+    return entry.get();
+  },
+  set: (login) => {
+    moveOldToken();
+    entry.set(login);
+  },
+};
