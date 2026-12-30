@@ -10,6 +10,8 @@ export class ApiError extends Error {
     message: string,
     public code?: string,
     public status?: number,
+    /** An earlier attempt at the same request failed on 7TV's side, and may have gone through (see gql). */
+    public retried = false,
   ) {
     super(message);
   }
@@ -109,6 +111,7 @@ export async function gql<T>(
   /** Aborts the request, including any wait for a rate limit or a retry. */
   signal?: AbortSignal,
 ): Promise<T> {
+  let retried = false;
   for (let attempt = 0; ; attempt++) {
     await waitForBuckets(bucket, signal);
     await pacers[bucket]?.take(signal);
@@ -124,6 +127,7 @@ export async function gql<T>(
     });
 
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+      if (res.status >= 500) retried = true;
       const retryAfter = Number(res.headers.get("retry-after"));
       await sleep(retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt, signal);
       continue;
@@ -145,10 +149,11 @@ export async function gql<T>(
         e.extensions?.message ?? e.message,
         e.extensions?.code,
         e.extensions?.status,
+        retried,
       );
     }
     if (!res.ok || !body?.data) {
-      throw new ApiError(body?.error ?? `HTTP ${res.status}`, undefined, res.status);
+      throw new ApiError(body?.error ?? `HTTP ${res.status}`, undefined, res.status, retried);
     }
     return body.data as T;
   }
@@ -168,10 +173,17 @@ export interface EmoteSummary {
   owner: { mainConnection: { platformDisplayName: string } | null } | null;
 }
 
+export interface SetEmoteFlags {
+  zeroWidth: boolean;
+  /** In chat, show this emote even if Twitch or BetterTTV has one with the same name. Rare, so it can be left out. */
+  overrideConflicts?: boolean;
+}
+
 export interface SetEmote {
+  /** The entry's emote ID in the set. If 7TV has merged that emote into another, `emote` is the other one. */
   id: string;
   alias: string;
-  flags: { zeroWidth: boolean };
+  flags: SetEmoteFlags;
   emote: EmoteSummary;
 }
 
@@ -349,17 +361,22 @@ export async function fetchUserSets(
   );
 }
 
-export async function fetchSetEmotes(id: string, token?: string | null): Promise<SetEmote[]> {
+/** The emotes in a set, or (with `query`) only those whose name contains it, ignoring case. */
+export async function fetchSetEmotes(
+  id: string,
+  token?: string | null,
+  query?: string,
+): Promise<SetEmote[]> {
   const perPage = 500;
   const all: SetEmote[] = [];
   for (let page = 1; ; page++) {
     const d = await gql<{
       emoteSets: { emoteSet: { emotes: { pageCount: number; items: SetEmote[] } } | null };
     }>(
-      `query SetEmotes($id: Id!, $page: Int, $perPage: Int) { emoteSets { emoteSet(id: $id) {
-        emotes(page: $page, perPage: $perPage) { pageCount items { id alias flags { zeroWidth } emote { ${EMOTE_FIELDS} } } }
+      `query SetEmotes($id: Id!, $query: String, $page: Int, $perPage: Int) { emoteSets { emoteSet(id: $id) {
+        emotes(query: $query, page: $page, perPage: $perPage) { pageCount items { id alias flags { zeroWidth overrideConflicts } emote { ${EMOTE_FIELDS} } } }
       } } }`,
-      { id, page, perPage },
+      { id, query: query ?? null, page, perPage },
       token,
     );
     const emotes = d.emoteSets.emoteSet?.emotes;
@@ -367,6 +384,16 @@ export async function fetchSetEmotes(id: string, token?: string | null): Promise
     all.push(...emotes.items);
     if (page >= emotes.pageCount || emotes.items.length === 0) return all;
   }
+}
+
+/** What a set holds under a name now, or null if nothing. */
+export async function fetchSetEntry(
+  setId: string,
+  alias: string,
+  token?: string | null,
+): Promise<SetEmote | null> {
+  const similar = await fetchSetEmotes(setId, token, alias);
+  return similar.find((e) => e.alias === alias) ?? null;
 }
 
 export interface SearchParams {
@@ -451,19 +478,19 @@ export async function addEmoteToSet(
   setId: string,
   emoteId: string,
   alias: string | undefined,
-  zeroWidth: boolean,
+  { zeroWidth, overrideConflicts = false }: SetEmoteFlags,
 ): Promise<void> {
   await gql(
-    `mutation AddEmote($setId: Id!, $id: EmoteSetEmoteId!, $zeroWidth: Boolean) {
-      emoteSets { emoteSet(id: $setId) { addEmote(id: $id, zeroWidth: $zeroWidth) { id } } }
+    `mutation AddEmote($setId: Id!, $id: EmoteSetEmoteId!, $zeroWidth: Boolean, $overrideConflicts: Boolean) {
+      emoteSets { emoteSet(id: $setId) { addEmote(id: $id, zeroWidth: $zeroWidth, overrideConflicts: $overrideConflicts) { id } } }
     }`,
-    { setId, id: { emoteId, alias: alias ?? null }, zeroWidth },
+    { setId, id: { emoteId, alias: alias ?? null }, zeroWidth, overrideConflicts },
     token,
     "emote_set_change",
   );
 }
 
-/** Removes one entry (emote + alias) from a set. Only used to swap an existing mapping the user changed. */
+/** Removes one entry from a set. `emoteId` is the entry's ID (SetEmote.id), which 7TV matches along with the name. */
 export async function removeEmoteFromSet(
   token: string,
   setId: string,
@@ -485,6 +512,23 @@ export const isCapacityError = (e: unknown) => e instanceof Error && /at capacit
 export const isConflictError = (e: unknown) =>
   e instanceof Error && /conflicting name/i.test(e.message);
 
+export const isNotInSetError = (e: unknown) =>
+  e instanceof Error && /not found in set/i.test(e.message);
+
+/**
+ * Whether an add or remove that failed with this error may have gone through anyway: the response was lost, or 7TV
+ * failed after making the change (it sends notifications afterwards). A name clash or a missing entry also counts: either
+ * way, the set isn't as expected. 7TV gives any other reason before changing anything.
+ */
+export const mayHaveApplied = (e: unknown) =>
+  !(e instanceof ApiError) ||
+  e.retried ||
+  e.status === undefined ||
+  e.status < 400 ||
+  e.status >= 500 ||
+  isConflictError(e) ||
+  isNotInSetError(e);
+
 /** Failures specific to one emote; the rest of a batch can still go through. */
 export const isEmoteLevelError = (e: unknown) =>
   isConflictError(e) ||
@@ -498,6 +542,7 @@ export function friendlyError(e: unknown): string {
   if (isCapacityError(e)) return "Your seasonal set is full.";
   if (isConflictError(e)) return "Your seasonal set already has an emote with this name.";
   if (/emote is private/i.test(msg)) return "This emote is private.";
+  if (isNotInSetError(e)) return "This emote is no longer in your seasonal set.";
   if (/emote not found/i.test(msg)) return "This emote has been deleted from 7TV.";
   if (/emote set not found/i.test(msg)) return "Your seasonal set no longer exists.";
   if (code === "UNAUTHORIZED" || code === "LOGIN_REQUIRED")

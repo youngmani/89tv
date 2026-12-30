@@ -2,6 +2,7 @@ import {
   type EmoteSummary,
   type SearchResult,
   type SetEmote,
+  type SetEmoteFlags,
   type SortBy,
   canAddTo,
 } from "./seventv";
@@ -278,15 +279,28 @@ export interface MappingRecord extends MappingParams {
   atDone?: Section;
   /**
    * Swap journal: entries removed from the target whose replacement hasn't been confirmed yet. Written
-   * before each remove, cleared once the new emote (or the rollback) is in. If the page closes mid-swap,
-   * this is how the previous emote can still be restored on resume.
+   * before each remove, cleared only once the target is known to hold an emote under that name again. If the page
+   * closes mid-swap, or the outcome can't be checked, this is how the previous emote can still be restored.
    */
   removed?: Record<string, RemovedEntry>;
 }
 
-export interface RemovedEntry {
+export interface RemovedEntry extends SetEmoteFlags {
   emote: EmoteSummary;
-  zeroWidth: boolean;
+}
+
+/**
+ * The choices, with "keep" on a journaled name turned into putting its previous emote back: that's the emote the user
+ * wanted to keep, and it's no longer there to be left alone.
+ */
+export function restoreKept(
+  choices: Record<string, Choice>,
+  removed: Record<string, RemovedEntry>,
+): Record<string, Choice> {
+  const next = { ...choices };
+  for (const [alias, { emote }] of Object.entries(removed))
+    if (next[alias]?.kind === "keep") next[alias] = { kind: "replace", emote };
+  return next;
 }
 
 const MAPPING_KEY = "89tv:mapping";

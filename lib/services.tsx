@@ -17,6 +17,7 @@ export interface Api {
   fetchSetInfos: typeof seventv.fetchSetInfos;
   fetchSetInfo: typeof seventv.fetchSetInfo;
   fetchSetEmotes: typeof seventv.fetchSetEmotes;
+  fetchSetEntry: typeof seventv.fetchSetEntry;
   searchUsers: typeof seventv.searchUsers;
   fetchUserSets: typeof seventv.fetchUserSets;
   searchEmotes: typeof seventv.searchEmotes;
@@ -50,6 +51,7 @@ export const liveApi: Api = {
   fetchSetInfos: seventv.fetchSetInfos,
   fetchSetInfo: seventv.fetchSetInfo,
   fetchSetEmotes: seventv.fetchSetEmotes,
+  fetchSetEntry: seventv.fetchSetEntry,
   searchUsers: seventv.searchUsers,
   fetchUserSets: seventv.fetchUserSets,
   searchEmotes: seventv.searchEmotes,

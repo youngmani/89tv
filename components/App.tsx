@@ -53,7 +53,9 @@ import {
   type Outcome,
   outcome,
   prankChoices,
+  restoreKept,
 } from "@/lib/mapping";
+import { type TargetSet, addEntry, removeEntry, swapEntry } from "@/lib/changes";
 import { createLimiter } from "@/lib/queue";
 import {
   ApiError,
@@ -102,14 +104,13 @@ interface SaveProblems {
   fatal: string | null;
 }
 
-/** Counts a failed change, and returns whether the save should stop. */
+/** Counts a failed change, and notes whether the save should stop. */
 function recordFailure(problems: SaveProblems, e: unknown, message: string) {
   problems.failed++;
   if (isCapacityError(e)) problems.full = true;
   // Problems with one emote (name clash, private, gone) don't stop the run; anything about the set,
   // the session or the network would fail every remaining change too, so stop and report it.
   else if (!isEmoteLevelError(e)) problems.fatal = message;
-  return problems.full || !!problems.fatal;
 }
 
 /** How many of the latest requests the save's time-left estimate is based on. */
@@ -155,10 +156,6 @@ interface Session {
 
 const byAlias = (a: SetEmote, b: SetEmote) =>
   a.alias.localeCompare(b.alias, undefined, { sensitivity: "base" });
-
-// Re-apply the source alias, but only when it differs from the new emote's own name.
-const aliasFor = (row: SetEmote, emote: EmoteSummary) =>
-  row.alias !== emote.defaultName ? row.alias : undefined;
 
 const tagsFor = (theme: Theme, customTags: string) =>
   theme === "custom"
@@ -577,9 +574,21 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         const entries = new Map(targetEmotes.map((e) => [e.alias, e]));
         const pendingRows = sourceEmotes.filter((e) => !entries.has(e.alias)).sort(byAlias);
         const mappedRows = sourceEmotes.filter((e) => entries.has(e.alias)).sort(byAlias);
-        // Target emotes the source doesn't have (e.g. the source changed since last season).
+        // Swap journal: an entry whose name is back in the target finished (or rolled back) before the page
+        // closed. One whose name is still missing was interrupted between remove and re-add; keep it so the
+        // user can restore the previous emote.
+        const journal = Object.fromEntries(
+          Object.entries(saved?.removed ?? {}).filter(([alias]) => !entries.has(alias)),
+        );
+        // Target emotes the source doesn't have (e.g. the source changed since last season). Ones missing because of
+        // an interrupted swap are in neither set, so they're listed from the journal.
         const sourceAliases = new Set(sourceEmotes.map((e) => e.alias));
-        const extraRows = targetEmotes.filter((e) => !sourceAliases.has(e.alias)).sort(byAlias);
+        const missingRows = Object.entries(journal).map(
+          ([alias, { emote, ...flags }]): SetEmote => ({ id: emote.id, alias, flags, emote }),
+        );
+        const extraRows = [...targetEmotes, ...missingRows]
+          .filter((e) => !sourceAliases.has(e.alias))
+          .sort(byAlias);
         const steps = buildSteps(pendingRows, mappedRows, extraRows);
         const s: Session = {
           params: mappingParams(params),
@@ -592,7 +601,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
           steps,
           tags: tagsFor(params.theme, params.customTags),
         };
-        const restored = saved?.choices ?? {};
+        const restored = restoreKept(saved?.choices ?? {}, journal);
         // Resume where the user was. Names are looked up rather than positions, because emotes move between
         // sections as they get added (e.g. a pending emote added before the reload is now "mapped").
         const doneAt = (section: Section) =>
@@ -602,17 +611,14 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
           ? steps.findIndex((st) => stepAlias(st) === saved.currentAlias)
           : -1;
         const step = savedDone && doneAt(savedDone) >= 0 ? doneAt(savedDone) : Math.max(0, aliasAt);
-        // Swap journal: an entry whose name is back in the target finished (or rolled back) before the page
-        // closed. One whose name is still missing was interrupted between remove and re-add; keep it so the
-        // user can restore the previous emote.
-        const journal = Object.fromEntries(
-          Object.entries(saved?.removed ?? {}).filter(([alias]) => !entries.has(alias)),
-        );
         resetSession();
         sessionRef.current = s;
         setTargetEntries(
           Object.fromEntries(
-            [...mappedRows, ...extraRows].map((r) => [r.alias, entries.get(r.alias)!]),
+            [...mappedRows, ...extraRows].flatMap(({ alias }) => {
+              const entry = entries.get(alias);
+              return entry ? [[alias, entry]] : [];
+            }),
           ),
         );
         setChoices(restored);
@@ -739,10 +745,6 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const choiceOf = (alias: string): Choice =>
     choices[alias] ?? (targetEntries[alias] ? KEEP : ORIGINAL);
   const outcomeOf = (row: SetEmote) => outcome(row, choiceOf(row.alias), targetEntries[row.alias]);
-  const finalEmote = (row: SetEmote): EmoteSummary | null => {
-    const o = outcomeOf(row);
-    return o.kind === "remove" || o.kind === "skip" ? null : o.emote;
-  };
   const isSwap = (row: SetEmote) => outcomeOf(row).kind === "swap";
   const mappedKind = (row: SetEmote) => resultKind(row, outcomeOf(row));
   /** " (swapping 2, removing 1)" for these rows, or "" when none of them change. */
@@ -781,9 +783,12 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   }, [session, choices, step, removed, storage]);
 
   const cancelMapping = async () => {
+    const missing = session ? interrupted : Object.keys(resume?.removed ?? {});
     const ok = await ask({
       title: "Start over?",
-      body: "Unsaved changes will be discarded.",
+      body: missing.length
+        ? `Unsaved changes will be discarded. A save was interrupted, so ${listOf(missing)} may be missing from your seasonal set. Starting over means 89TV can't restore ${missing.length === 1 ? "it" : "them"}.`
+        : "Unsaved changes will be discarded.",
       confirmLabel: "Start over",
       destructive: true,
     });
@@ -962,9 +967,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const allRows = useMemo(() => [...rows, ...extras], [rows, extras]);
   const plan = allRows.filter((r) => outcomeOf(r).kind === "add");
   const swaps = allRows.filter(isSwap);
-  const removalEntries = (rs: SetEmote[]): SetEmote[] =>
-    rs.flatMap((r) => (outcomeOf(r).kind === "remove" ? [targetEntries[r.alias]] : []));
-  const removals = removalEntries(allRows);
+  const removals = allRows.flatMap((r) =>
+    outcomeOf(r).kind === "remove" ? [targetEntries[r.alias]] : [],
+  );
   const capacity = session?.target.capacity ?? null;
   // Slots in use now (deleted emotes don't count, matching 7TV), plus what saving would change.
   const usedNow = Object.values(targetEntries).filter((e) => !e.emote.deleted).length;
@@ -1034,37 +1039,66 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       setPreparing(false);
       const freshByAlias = new Map(fresh.map((e) => [e.alias, e]));
       const sessionRows = [...s.rows, ...s.extras];
-      const adds = sessionRows.filter((r) => outcomeOf(r).kind === "add");
-      const toAdd = adds.filter((r) => !freshByAlias.has(r.alias));
+      // Settle names whose last swap was left unfinished or unclear. If the old emote is still there, the swap (or
+      // removal) goes ahead from it; otherwise the pick counts as an add, which the checks below compare with what's
+      // there now. The journal entry is only needed while the name is missing.
+      const entries = { ...targetEntries };
+      const stillMissing: Record<string, RemovedEntry> = {};
+      for (const [alias, old] of Object.entries(removedRef.current)) {
+        const now = freshByAlias.get(alias);
+        if (now && (now.emote.id === old.emote.id || choices[alias]?.kind === "remove"))
+          entries[alias] = now;
+        else delete entries[alias];
+        if (now) journal(s, alias, null);
+        else stillMissing[alias] = old;
+        setTargetEntry(alias, now ?? null);
+      }
+      const picks = restoreKept(choices, stillMissing);
+      setChoices((prev) => restoreKept(prev, stillMissing));
+      const planned = (r: SetEmote) => {
+        const cur = entries[r.alias];
+        return outcome(r, picks[r.alias] ?? (cur ? KEEP : ORIGINAL), cur);
+      };
+      const adds = sessionRows.flatMap((row) => {
+        const o = planned(row);
+        return o.kind === "add" ? [{ row, alias: row.alias, emote: o.emote }] : [];
+      });
+      const toAdd = adds.filter((a) => !freshByAlias.has(a.alias));
       // A swap is only safe if the target still holds exactly what we showed the user.
-      const toSwap: SetEmote[] = [];
-      const stale: SetEmote[] = [];
+      const toSwap: { alias: string; old: SetEmote; emote: EmoteSummary }[] = [];
+      const stale: { alias: string }[] = [];
       // Names that turned up in the target since loading (an earlier partial run, or an edit on 7tv.app). From
       // now on they count as already there. One holding a different emote than the user picked is reported like
       // any other stale change, and their pick is dropped rather than swapped in over someone else's edit.
-      const alreadyThere: SetEmote[] = [];
-      for (const r of adds.filter((a) => freshByAlias.has(a.alias))) {
-        const now = freshByAlias.get(r.alias)!;
-        setTargetEntry(r.alias, now);
-        if (now.emote.id === finalEmote(r)?.id) alreadyThere.push(r);
+      const alreadyThere: { alias: string }[] = [];
+      for (const a of adds) {
+        const now = freshByAlias.get(a.alias);
+        if (!now) continue;
+        setTargetEntry(a.alias, now);
+        if (now.emote.id === a.emote.id) alreadyThere.push(a);
         else {
-          stale.push(r);
-          setChoices((prev) => ({ ...prev, [r.alias]: KEEP }));
+          stale.push(a);
+          setChoices((prev) => ({ ...prev, [a.alias]: KEEP }));
         }
       }
-      for (const r of sessionRows.filter(isSwap)) {
+      for (const r of sessionRows) {
+        const o = planned(r);
+        if (o.kind !== "swap") continue;
         const now = freshByAlias.get(r.alias);
-        if (now && now.emote.id === targetEntries[r.alias]?.emote.id) toSwap.push(r);
+        if (now?.emote.id === o.current.id)
+          toSwap.push({ alias: r.alias, old: now, emote: o.emote });
         else stale.push(r);
       }
       // Removals: only if the target still holds exactly the emote the user saw under that name.
       const toRemove: SetEmote[] = [];
       const goneAlready: SetEmote[] = [];
-      for (const e of removalEntries(sessionRows)) {
-        const now = freshByAlias.get(e.alias);
-        if (!now) goneAlready.push(e);
-        else if (now.emote.id === e.emote.id) toRemove.push(e);
-        else stale.push(e);
+      for (const r of sessionRows) {
+        const o = planned(r);
+        if (o.kind !== "remove") continue;
+        const now = freshByAlias.get(r.alias);
+        if (!now) goneAlready.push(r);
+        else if (now.emote.id === o.current.id) toRemove.push(now);
+        else stale.push(r);
       }
       for (const e of goneAlready) setTargetEntry(e.alias, null);
       setApplyStates((prev) => {
@@ -1092,8 +1126,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       }
 
       const used = usedSlots(fresh);
-      const slotsNeeded =
-        toAdd.length + toSwap.filter((r) => targetEntries[r.alias]?.emote.deleted).length;
+      const slotsNeeded = toAdd.length + toSwap.filter(({ old }) => old.emote.deleted).length;
       // Removals run first, so the slots they free count towards the space available.
       const freed = toRemove.filter((e) => !e.emote.deleted).length;
       const free = freshCapacity == null ? Infinity : Math.max(0, freshCapacity - used + freed);
@@ -1107,7 +1140,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         return;
       }
 
-      const replaced = toAdd.filter((r) => choiceOf(r.alias).kind === "replace").length;
+      const replaced = toAdd.filter((a) => picks[a.alias]?.kind === "replace").length;
       /** Adds and removes to send: a swap is one of each. */
       const requestCount = toRemove.length + toAdd.length + 2 * toSwap.length;
       const estimate = saveTime(requestCount);
@@ -1156,99 +1189,120 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       let swapped = 0;
       let removedN = 0;
       const problems: SaveProblems = { failed: 0, full: false, fatal: null };
-      const fail = (row: SetEmote, e: unknown, suffix = "") => {
+      const setState = (alias: string, state: ApplyState) =>
+        setApplyStates((prev) => ({ ...prev, [alias]: state }));
+      const fail = (alias: string, e: unknown, suffix = "") => {
         const message = friendlyError(e) + suffix;
-        setApplyStates((prev) => ({ ...prev, [row.alias]: { state: "error", message } }));
-        return recordFailure(problems, e, message);
+        setState(alias, { state: "error", message });
+        recordFailure(problems, e, message);
       };
+      /** Someone else changed the name during the save: their emote stays, and the user's pick is dropped. */
+      const changedElsewhere = (alias: string, now: SetEmote) => {
+        problems.failed++;
+        setTargetEntry(alias, now);
+        setChoices((prev) => ({ ...prev, [alias]: KEEP }));
+        setState(alias, {
+          state: "error",
+          message: "This emote changed on 7TV during the save, so your change wasn't saved.",
+        });
+      };
+      /** Nothing more can be done until 7TV can be read again; the next save starts by checking what's there. */
+      const unknown = (alias: string, e: unknown) => {
+        const reason = friendlyError(e);
+        problems.failed++;
+        problems.fatal = `${reason} It's unclear whether ${alias} was saved.`;
+        setState(alias, {
+          state: "error",
+          message: `${reason} It's unclear whether this was saved. Save again to check.`,
+        });
+      };
+      const stopped = () => sessionRef.current !== s || problems.full || !!problems.fatal;
+      const target: TargetSet = { api, token, id: s.target.id };
 
       // Removals first: they free slots for the adds that follow.
       for (const entry of toRemove) {
-        if (sessionRef.current !== s) break;
-        setApplyStates((prev) => ({ ...prev, [entry.alias]: { state: "running" } }));
-        try {
-          await api.removeEmoteFromSet(token, s.target.id, entry.emote.id, entry.alias);
+        if (stopped()) break;
+        const { alias } = entry;
+        setState(alias, { state: "running" });
+        const result = await removeEntry(target, entry);
+        if (result.kind === "done") {
           removedN++;
-          setTargetEntry(entry.alias, null);
-          setApplyStates((prev) => ({ ...prev, [entry.alias]: { state: "removed" } }));
-        } catch (e) {
-          if (fail(entry, e)) break;
-        }
+          setTargetEntry(alias, null);
+          setState(alias, { state: "removed" });
+        } else if (result.kind === "changed") changedElsewhere(alias, result.now);
+        else if (result.kind === "unknown") unknown(alias, result.error);
+        else fail(alias, result.error);
         progressed(1);
         await sleep(gap);
       }
 
-      for (const row of problems.full || problems.fatal ? [] : toAdd) {
-        if (sessionRef.current !== s) break;
-        const emote = finalEmote(row)!;
-        // A name left empty by an interrupted swap keeps the zero-width setting the target had.
-        const interrupted = removedRef.current[row.alias];
-        const zeroWidth =
-          interrupted?.zeroWidth ??
-          (s.params.prank ? emote.flags.defaultZeroWidth : row.flags.zeroWidth);
-        setApplyStates((prev) => ({ ...prev, [row.alias]: { state: "running" } }));
-        try {
-          await api.addEmoteToSet(token, s.target.id, emote.id, aliasFor(row, emote), zeroWidth);
+      for (const { row, alias, emote } of toAdd) {
+        if (stopped()) break;
+        // A name left empty by an interrupted swap keeps the settings the target had.
+        const interruptedSwap = removedRef.current[alias];
+        const { zeroWidth, overrideConflicts } = interruptedSwap ?? row.flags;
+        const flags = {
+          zeroWidth: s.params.prank && !interruptedSwap ? emote.flags.defaultZeroWidth : zeroWidth,
+          overrideConflicts,
+        };
+        setState(alias, { state: "running" });
+        const result = await addEntry(target, { alias, emote, flags });
+        if (result.kind === "done") {
           added++;
-          setTargetEntry(row.alias, {
-            id: emote.id,
-            alias: row.alias,
-            flags: { zeroWidth },
-            emote,
-          });
-          if (interrupted) journal(s, row.alias, null);
-          setApplyStates((prev) => ({ ...prev, [row.alias]: { state: "added" } }));
-        } catch (e) {
-          if (fail(row, e)) break;
-        }
+          setTargetEntry(alias, result.entry);
+          setState(alias, { state: "added" });
+        } else if (result.kind === "changed") changedElsewhere(alias, result.now);
+        else if (result.kind === "unknown") unknown(alias, result.error);
+        else fail(alias, result.error);
+        // The name holds an emote again.
+        if (interruptedSwap && (result.kind === "done" || result.kind === "changed"))
+          journal(s, alias, null);
         progressed(1);
         await sleep(gap);
       }
 
-      // Swaps: remove the current entry, add the new emote under the same name, and roll back on failure.
-      for (const row of problems.full || problems.fatal ? [] : toSwap) {
-        if (sessionRef.current !== s) break;
-        const cur = targetEntries[row.alias];
-        const emote = finalEmote(row)!;
-        setApplyStates((prev) => ({ ...prev, [row.alias]: { state: "running" } }));
-        journal(s, row.alias, { emote: cur.emote, zeroWidth: cur.flags.zeroWidth });
-        try {
-          await api.removeEmoteFromSet(token, s.target.id, cur.emote.id, cur.alias);
-        } catch (e) {
-          journal(s, row.alias, null);
-          if (fail(row, e, " Nothing was changed.")) break;
-          progressed(2);
-          continue;
-        }
-        // Pranked names take on the new emote's own zero-width setting, so overlays stay overlays.
-        const zeroWidth = s.params.prank ? emote.flags.defaultZeroWidth : cur.flags.zeroWidth;
-        try {
-          await api.addEmoteToSet(token, s.target.id, emote.id, aliasFor(row, emote), zeroWidth);
-          swapped++;
-          journal(s, row.alias, null);
-          setTargetEntry(row.alias, { ...cur, id: emote.id, flags: { zeroWidth }, emote });
-          setChoices((prev) => ({ ...prev, [row.alias]: KEEP }));
-          setApplyStates((prev) => ({ ...prev, [row.alias]: { state: "updated" } }));
-        } catch (e) {
-          let restored = false;
-          try {
-            await api.addEmoteToSet(
-              token,
-              s.target.id,
-              cur.emote.id,
-              aliasFor(row, cur.emote),
-              cur.flags.zeroWidth,
+      for (const { alias, old, emote } of toSwap) {
+        if (stopped()) break;
+        const flags = {
+          ...old.flags,
+          // Pranked names take on the new emote's own zero-width setting, so overlays stay overlays.
+          ...(s.params.prank && { zeroWidth: emote.flags.defaultZeroWidth }),
+        };
+        setState(alias, { state: "running" });
+        journal(s, alias, { ...old.flags, emote: old.emote });
+        const result = await swapEntry(target, old, { emote, flags });
+        // Otherwise the name is (or may be) empty, so the record of the old emote stays.
+        if (result.kind !== "empty" && result.kind !== "unknown") journal(s, alias, null);
+        const oldName = old.emote.defaultName;
+        switch (result.kind) {
+          case "done":
+            swapped++;
+            setTargetEntry(alias, result.entry);
+            setChoices((prev) => ({ ...prev, [alias]: KEEP }));
+            setState(alias, { state: "updated" });
+            break;
+          case "failed":
+            fail(alias, result.error, " Nothing was changed.");
+            break;
+          case "restored":
+            setTargetEntry(alias, result.entry);
+            fail(alias, result.error, ` The previous emote (${oldName}) was restored.`);
+            break;
+          case "empty":
+            // The user's pick goes in on the next save.
+            setTargetEntry(alias, null);
+            fail(
+              alias,
+              result.error,
+              ` The previous emote (${oldName}) could not be restored. Save again to retry.`,
             );
-            restored = true;
-            journal(s, row.alias, null);
-          } catch {
-            // The name is empty now. The journal keeps the old emote, and the user's pick goes in on the next save.
-            setTargetEntry(row.alias, null);
-          }
-          const suffix = restored
-            ? ` The previous emote (${cur.emote.defaultName}) was restored.`
-            : ` The previous emote (${cur.emote.defaultName}) could not be restored. Save again to retry.`;
-          if (fail(row, e, suffix)) break;
+            break;
+          case "changed":
+            changedElsewhere(alias, result.now);
+            break;
+          case "unknown":
+            unknown(alias, result.error);
+            break;
         }
         progressed(2);
         await sleep(gap);
@@ -1390,8 +1444,11 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       : changeCount === plan.length
         ? `Add ${plural(plan.length, "emote")}`
         : `Save ${plural(changeCount, "change")}`;
-  // Mid-save the journal holds the swap in flight, which isn't an interruption.
-  const interrupted = applying ? [] : Object.keys(removed);
+  // Mid-save the journal holds the swap in flight, which isn't an interruption. A name the user has since skipped is
+  // meant to be missing.
+  const interrupted = applying
+    ? []
+    : Object.keys(removed).filter((a) => !/^(exclude|remove)$/.test(choices[a]?.kind ?? ""));
   const runDone =
     run?.filter((a) => !["queued", "running"].includes(applyStates[a]?.state ?? "queued")).length ??
     0;
@@ -1703,9 +1760,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               )}
               {interrupted.length > 0 && (
                 <div className="alert small" role="alert">
-                  A save was interrupted, so {listOf(interrupted)}{" "}
-                  {interrupted.length === 1 ? "is" : "are"} missing from your seasonal set. Save
-                  again to fix {interrupted.length === 1 ? "it" : "them"}.
+                  A save was interrupted, so {listOf(interrupted)} may be missing from your seasonal
+                  set. Save again to fix {interrupted.length === 1 ? "it" : "them"}.
                 </div>
               )}
               {pause && (

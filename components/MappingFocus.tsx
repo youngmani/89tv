@@ -327,7 +327,11 @@ export function MappingFocus({
           {showPrevious && previous && (
             <Tile
               emote={previous.emote}
-              selected={chosen?.id === previous.emote.id}
+              selected={
+                chosen?.id === previous.emote.id ||
+                // An emote that isn't in the base set goes back to its previous one unless another is picked.
+                (!inBase && !mapped && choice.kind === "original")
+              }
               onSelect={() => onChoose({ kind: "replace", emote: previous.emote })}
               badge="previous"
               note="removed by an interrupted save"

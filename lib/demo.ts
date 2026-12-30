@@ -7,6 +7,7 @@ import {
   type Me,
   type SearchResult,
   type SetEmote,
+  type SetEmoteFlags,
   usedSlots,
 } from "./seventv";
 import { sleep } from "./util";
@@ -96,7 +97,7 @@ export class DemoStore {
   aliasesOf = (setId: string, emoteId: string) =>
     (this.sets.get(setId)?.entries ?? []).filter((e) => e.emote.id === emoteId).map((e) => e.alias);
 
-  add(setId: string, emote: EmoteSummary, alias: string | undefined, zeroWidth: boolean) {
+  add(setId: string, emote: EmoteSummary, alias: string | undefined, flags: SetEmoteFlags) {
     const s = this.sets.get(setId);
     if (!s) throw new ApiError("emote set not found", "BAD_REQUEST", 404);
     if (emote.deleted) throw new ApiError("emote not found", "BAD_REQUEST", 404);
@@ -106,7 +107,7 @@ export class DemoStore {
     const entry: SetEmote = {
       id: emote.id,
       alias: name,
-      flags: { zeroWidth },
+      flags: { ...flags },
       emote: structuredClone(emote),
     };
     const clash = s.entries.findIndex((e) => e.alias === name);
@@ -123,8 +124,8 @@ export class DemoStore {
   remove(setId: string, emoteId: string, alias: string) {
     const s = this.sets.get(setId);
     if (!s) throw new ApiError("emote set not found", "BAD_REQUEST", 404);
-    const i = s.entries.findIndex((e) => e.emote.id === emoteId && e.alias === alias);
-    if (i < 0) throw new ApiError("emote not found", "BAD_REQUEST", 404);
+    const i = s.entries.findIndex((e) => e.id === emoteId && e.alias === alias);
+    if (i < 0) throw new ApiError("emote not found in set", "BAD_REQUEST", 404);
     s.entries = s.entries.filter((_, j) => j !== i);
   }
 }
@@ -165,6 +166,10 @@ export function createDemoServices(seed: DemoSeed = DEMO_SEED): Services {
       for (const e of entries) store.remember(e.emote);
       return entries;
     },
+    fetchSetEntry: async (setId, alias, token) =>
+      store.has(setId)
+        ? (store.entries(setId).find((e) => e.alias === alias) ?? null)
+        : liveApi.fetchSetEntry(setId, alias, token),
     // Real users; the demo account itself isn't one. Without the demo's fake token, like every live request here.
     searchUsers: (query) => liveApi.searchUsers(query),
     fetchUserSets: (userId) => liveApi.fetchUserSets(userId),
@@ -187,11 +192,11 @@ export function createDemoServices(seed: DemoSeed = DEMO_SEED): Services {
       );
       return e && localize(e, targetSetId);
     },
-    addEmoteToSet: async (_token, setId, emoteId, alias, zeroWidth) => {
+    addEmoteToSet: async (_token, setId, emoteId, alias, flags) => {
       await latency();
       const emote = store.lookup(emoteId) ?? (await liveApi.fetchEmoteById(emoteId));
       if (!emote) throw new ApiError("emote not found", "BAD_REQUEST", 404);
-      store.add(setId, emote, alias, zeroWidth);
+      store.add(setId, emote, alias, flags);
     },
     removeEmoteFromSet: async (_token, setId, emoteId, alias) => {
       await latency();
