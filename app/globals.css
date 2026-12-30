@@ -1437,15 +1437,23 @@ html:not([data-signed-in]) .if-signed-in {
 .spinner-ring {
   width: 2.125rem;
   height: 2.125rem;
-  border-radius: 50%;
-  border: 0.1875rem solid var(--border);
-  border: 0.1875rem solid color-mix(in srgb, var(--accent) 25%, transparent);
-  border-top-color: var(--accent);
+  fill: none;
+  stroke: var(--accent);
+  /* A quarter of the ring. Spinner.tsx takes over from here (and from the animation) to show progress. */
+  stroke-dasharray: 0.25 1;
   animation: spin 0.8s linear infinite;
 }
+.spinner-track {
+  stroke-dasharray: none;
+  opacity: 0.25;
+}
+/* A circle's path starts on the right, so this starts with the arc's start at the top. */
 @keyframes spin {
+  from {
+    transform: rotate(-90deg);
+  }
   to {
-    transform: rotate(360deg);
+    transform: rotate(270deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1506,7 +1514,6 @@ html:not([data-signed-in]) .if-signed-in {
 .spinner-ring.sm {
   width: 0.875rem;
   height: 0.875rem;
-  border-width: 2px;
 }
 .fade-in-delayed {
   animation: fade-in 0.2s ease-out 0.1s both;
@@ -1522,9 +1529,10 @@ html:not([data-signed-in]) .if-signed-in {
   margin: 0;
 }
 .btn .spinner-ring.sm {
-  border-color: var(--border);
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
+  stroke: currentColor;
+}
+.btn .spinner-track {
+  opacity: 0.3;
 }
 
 /* Logo emoji follows the palette set on <html> before first paint (no flash before hydration). */

@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Heading, RadioButton, RadioField, RadioGroup } from "react-aria-components";
 import { SetPicker } from "@/components/SetPicker";
 import { UserSets } from "@/components/UserSets";
-import { ErrorText, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/Spinner";
+import { ErrorText } from "@/components/ui";
 import { type Choice, type CopyPlan, picksBetween, planCopy } from "@/lib/mapping";
 import { useServices } from "@/lib/services";
+import { countRequests } from "@/lib/requests";
 import { type EmoteSetInfo, type SetEmote, friendlyError } from "@/lib/seventv";
 import { listOf, plural } from "@/lib/util";
 
@@ -54,6 +56,7 @@ export function CopyPicks({
   const [linkErrors, setLinkErrors] = useState<Partial<Record<Side, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [step, setStep] = useState<Step>({ kind: "sets" });
   const [conflictsWinner, setConflictsWinner] = useState<"current" | "copied">("current");
 
@@ -103,12 +106,15 @@ export function CopyPicks({
     if (!baseId || !seasonalId || loading) return;
     const controller = new AbortController();
     request.current = controller;
+    const requests = countRequests((p) => {
+      if (!controller.signal.aborted) setProgress(p);
+    });
     setLoading(true);
     setError(null);
     try {
       const [base, seasonal] = await Promise.all([
-        api.fetchSetInfo(baseId, token),
-        api.fetchSetInfo(seasonalId, token),
+        requests.track(api.fetchSetInfo(baseId, token)),
+        requests.track(api.fetchSetInfo(seasonalId, token)),
       ]);
       if (controller.signal.aborted) return;
       if (!base || !seasonal) {
@@ -129,10 +135,12 @@ export function CopyPicks({
           );
         return;
       }
-      const [baseEmotes, seasonalEmotes] = await Promise.all([
-        api.fetchSetEmotes(baseId, token),
-        api.fetchSetEmotes(seasonalId, token),
+      const emotes = Promise.all([
+        api.fetchSetEmotes(baseId, token, undefined, requests.pages()),
+        api.fetchSetEmotes(seasonalId, token, undefined, requests.pages()),
       ]);
+      requests.allAdded();
+      const [baseEmotes, seasonalEmotes] = await emotes;
       if (controller.signal.aborted) return;
 
       const picks = picksBetween(baseEmotes, seasonalEmotes);
@@ -260,7 +268,7 @@ export function CopyPicks({
           >
             {({ isPending }) => (
               <>
-                {isPending && <Spinner label="Loading the sets" size="sm" />}
+                {isPending && <Spinner label="Loading the sets" size="sm" progress={progress} />}
                 Copy picks
               </>
             )}

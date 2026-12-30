@@ -12,7 +12,8 @@ import {
 } from "react-aria-components";
 import { EmoteImage } from "@/components/EmoteImage";
 import { Link } from "@/components/Link";
-import { ErrorText, SelectField, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/Spinner";
+import { ErrorText, SelectField } from "@/components/ui";
 import { shouldIgnoreKey } from "@/lib/hotkeys";
 import {
   type ApplyState,

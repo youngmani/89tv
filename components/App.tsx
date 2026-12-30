@@ -32,7 +32,9 @@ import { SetPicker } from "@/components/SetPicker";
 import { SiteHeader } from "@/components/SiteHeader";
 import { TokenGate } from "@/components/TokenGate";
 import { preloadEmote } from "@/components/EmoteImage";
-import { ErrorText, LoadingCard, LogInAgainContext, SelectField, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/Spinner";
+import { ErrorText, LoadingCard, LogInAgainContext, SelectField } from "@/components/ui";
+import { countRequests } from "@/lib/requests";
 import {
   type ApplyState,
   type Choice,
@@ -291,6 +293,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
   /** Re-reading the target before the confirm dialog; the apply buttons show a spinner meanwhile. */
   const [preparing, setPreparing] = useState(false);
+  /** How much of what `loading` or `preparing` waits for is done (0 to 1), once it's known how much there is. */
+  const [progress, setProgress] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** The pasted base-set link didn't resolve when checked on submit; shown on the link field itself. */
   const [sourceLinkError, setSourceLinkError] = useState<string | null>(null);
@@ -567,6 +571,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       // Signing out abandons this, so it can't put a session (or an error) in front of whoever logs in next.
       const check = accountCheck.current;
       const signedOut = () => check !== accountCheck.current;
+      const requests = countRequests((p) => {
+        if (!signedOut()) setProgress(p);
+      });
       setLoading(true);
       setLoadError(null);
       setSourceLinkError(null);
@@ -574,17 +581,21 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       const pastedSource = !editable.some((x) => x.id === params.sourceId) && !saved;
       try {
         // Only a missing set (null) is the link's fault; a failed request is reported like any other, below.
-        if (pastedSource && !(await api.fetchSetInfo(params.sourceId, t))) {
+        if (pastedSource && !(await requests.track(api.fetchSetInfo(params.sourceId, t)))) {
           if (signedOut()) return;
           setSourceLinkError("No emote set found at that link.");
           return;
         }
-        const [source, target, sourceEmotes, targetEmotes] = await Promise.all([
-          api.fetchSetInfo(params.sourceId, t),
-          api.fetchSetInfo(params.targetId, t),
-          api.fetchSetEmotes(params.sourceId, t),
-          api.fetchSetEmotes(params.targetId, t),
+        const setData = Promise.all([
+          requests.track(api.fetchSetInfo(params.sourceId, t)),
+          requests.track(api.fetchSetInfo(params.targetId, t)),
+          api.fetchSetEmotes(params.sourceId, t, undefined, requests.pages()),
+          api.fetchSetEmotes(params.targetId, t, undefined, requests.pages()),
         ]);
+        // The first card, below. It counts as one, since its number of images isn't known until it has its results.
+        const firstCardDone = requests.add();
+        requests.allAdded();
+        const [source, target, sourceEmotes, targetEmotes] = await setData;
         if (signedOut()) return;
         if (!source) throw new Error("Your base set no longer exists.");
         if (!target) throw new Error("Your seasonal set no longer exists.");
@@ -656,7 +667,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               ),
             ),
           );
-          await Promise.race([ready, sleep(FIRST_CARD_BUDGET_MS)]);
+          await Promise.race([ready.then(firstCardDone), sleep(FIRST_CARD_BUDGET_MS)]);
           if (sessionRef.current !== s) return; // superseded (e.g. cancelled) while waiting
         }
         setNavIndex(step);
@@ -1065,10 +1076,13 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
     try {
       setPreparing(true);
       try {
-        const [info, emotes] = await Promise.all([
-          api.fetchSetInfo(s.target.id, token),
-          api.fetchSetEmotes(s.target.id, token),
+        const requests = countRequests(setProgress);
+        const setData = Promise.all([
+          requests.track(api.fetchSetInfo(s.target.id, token)),
+          api.fetchSetEmotes(s.target.id, token, undefined, requests.pages()),
         ]);
+        requests.allAdded();
+        const [info, emotes] = await setData;
         if (!info) throw new Error("Your seasonal set no longer exists.");
         fresh = emotes;
         freshCapacity = info.capacity;
@@ -1774,8 +1788,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
                 <Button className="btn primary" onPress={apply} isDisabled={preparing || applying}>
                   {preparing ? (
                     <>
-                      <Spinner label="Checking your seasonal set" size="sm" /> Checking your
-                      seasonal set…
+                      <Spinner label="Checking your seasonal set" size="sm" progress={progress} />{" "}
+                      Checking your seasonal set…
                     </>
                   ) : (
                     applyLabel
@@ -1956,7 +1970,11 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
             </div>
           </section>
         ) : resume ? (
-          <LoadingCard message="Restoring your previous session…" />
+          // Only `loading` progress: this also shows before it starts, while the emote sets load.
+          <LoadingCard
+            message="Restoring your previous session…"
+            progress={loading ? progress : null}
+          />
         ) : account !== "ready" ? (
           <LoadingCard message="Loading your emote sets…" />
         ) : (
@@ -2041,7 +2059,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               >
                 {({ isPending }) => (
                   <>
-                    {isPending && <Spinner label="Loading your sets" size="sm" />}
+                    {isPending && (
+                      <Spinner label="Loading your sets" size="sm" progress={progress} />
+                    )}
                     {theme === "aprilfools" ? "Next" : "Start picking"}
                   </>
                 )}

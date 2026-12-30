@@ -12,11 +12,11 @@ import {
   ListBoxItem,
   ListBoxSection,
   Popover,
-  ProgressBar,
   Select,
   SelectValue,
   Text,
 } from "react-aria-components";
+import { Spinner } from "@/components/Spinner";
 
 export interface SelectItem {
   id: string;
@@ -121,27 +121,18 @@ export function SelectField({
   );
 }
 
-/** Indeterminate spinner (react-aria ProgressBar), announced to screen readers via `label`. */
-export function Spinner({
-  label,
-  size = "md",
+export function LoadingCard({
+  message,
+  progress,
   className,
 }: {
-  label: string;
-  size?: "sm" | "md";
+  message: string;
+  progress?: number | null;
   className?: string;
 }) {
   return (
-    <ProgressBar className={`spinner-wrap ${className ?? ""}`} isIndeterminate aria-label={label}>
-      <span className={`spinner-ring${size === "sm" ? " sm" : ""}`} aria-hidden />
-    </ProgressBar>
-  );
-}
-
-export function LoadingCard({ message, className }: { message: string; className?: string }) {
-  return (
     <section className={`card narrow center loading-card ${className ?? ""}`}>
-      <Spinner label={message} />
+      <Spinner label={message} progress={progress} />
       <p className="muted">{message}</p>
     </section>
   );

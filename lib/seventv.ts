@@ -363,11 +363,15 @@ export async function fetchUserSets(
   );
 }
 
-/** The emotes in a set, or (with `query`) only those whose name contains it, ignoring case. */
+/**
+ * The emotes in a set, or (with `query`) only those whose name contains it, ignoring case. That's one request per page of
+ * them; `onPage` is called after each.
+ */
 export async function fetchSetEmotes(
   id: string,
   token?: string | null,
   query?: string,
+  onPage?: (page: number, pageCount: number) => void,
 ): Promise<SetEmote[]> {
   const perPage = 500;
   const all: SetEmote[] = [];
@@ -384,6 +388,7 @@ export async function fetchSetEmotes(
     const emotes = d.emoteSets.emoteSet?.emotes;
     if (!emotes) throw new ApiError(`Emote set ${id} not found`);
     all.push(...emotes.items);
+    onPage?.(page, Math.max(1, emotes.pageCount));
     if (page >= emotes.pageCount || emotes.items.length === 0) return all;
   }
 }

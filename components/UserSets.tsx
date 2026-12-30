@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { Button, Form, Input, Label, TextField } from "react-aria-components";
 import { Image } from "@/components/Image";
-import { ErrorText, Spinner } from "@/components/ui";
+import { Spinner } from "@/components/Spinner";
+import { ErrorText } from "@/components/ui";
+import { countRequests } from "@/lib/requests";
 import { useServices } from "@/lib/services";
 import {
   type EmoteSetInfo,
@@ -35,6 +37,7 @@ export function UserSets({
   const list = useRef<HTMLUListElement>(null);
   /** What's loading: the search, or the sets of the user with this ID. */
   const [busy, setBusy] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,16 +68,21 @@ export function UserSets({
     const text = query.trim();
     if (!text) return;
     void run("search", async () => {
+      const requests = countRequests(setProgress);
       const id = parseUserId(text);
       if (id) {
         setUsers([]);
         return loadSets(id);
       }
-      const found = await api.searchUsers(text, token);
+      const found = await requests.track(api.searchUsers(text, token));
       setUsers(found);
       list.current?.scrollTo({ top: 0 });
       const exact = found.filter((u) => u.exact);
-      if (exact.length === 1) return loadSets(exact[0].id);
+      if (exact.length === 1) {
+        const sets = requests.track(loadSets(exact[0].id));
+        requests.allAdded();
+        return sets;
+      }
       setListOpen(found.length > 0);
       if (!found.length) setStatus("No channels found.");
     });
@@ -104,7 +112,7 @@ export function UserSets({
               placeholder="Channel name or 7TV profile link"
             />
             <Button type="submit" className="btn" isDisabled={!query.trim() || !!busy}>
-              {busy === "search" && <Spinner label="Searching" size="sm" />}
+              {busy === "search" && <Spinner label="Searching" size="sm" progress={progress} />}
               Find sets
             </Button>
           </div>

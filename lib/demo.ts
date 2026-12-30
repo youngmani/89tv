@@ -159,10 +159,13 @@ export function createDemoServices(seed: DemoSeed = DEMO_SEED): Services {
     fetchSetInfos: async (ids) => ids.flatMap((id) => store.info(id) ?? []),
     // Demo sets come from the store; anything else (a pasted link to a real set) is read from 7TV.
     fetchSetInfo: async (id) => store.info(id) ?? liveApi.fetchSetInfo(id),
-    fetchSetEmotes: async (id) => {
-      if (store.has(id)) return store.entries(id);
+    fetchSetEmotes: async (id, _token, query, onPage) => {
+      if (store.has(id)) {
+        onPage?.(1, 1);
+        return store.entries(id);
+      }
       // A real set: remember its emotes, so copying them into a demo set doesn't need a lookup per emote.
-      const entries = await liveApi.fetchSetEmotes(id);
+      const entries = await liveApi.fetchSetEmotes(id, undefined, query, onPage);
       for (const e of entries) store.remember(e.emote);
       return entries;
     },
