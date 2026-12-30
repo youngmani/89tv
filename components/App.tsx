@@ -500,13 +500,9 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       const p = searchLimit(async (): Promise<SearchState> => {
         signal.throwIfAborted(); // cancelled while queued: don't spend quota
         if (linkedId) {
-          // Exact lookup first; filters don't apply to a specific emote.
-          const emote = await api
-            .fetchEmoteById(linkedId, s.target.id, undefined, signal)
-            .catch((e) => {
-              if (signal.aborted) throw e;
-              return null;
-            });
+          // Exact lookup first; filters don't apply to a specific emote. Only a missing emote (null) falls through to a
+          // search: a failed lookup is reported as an error, since the emote may well exist.
+          const emote = await api.fetchEmoteById(linkedId, s.target.id, undefined, signal);
           if (emote) return { ...base, status: "done", via: "link", total: 1, ...usable([emote]) };
         }
         const res = await api.searchEmotes(
@@ -561,15 +557,12 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       setSourceLinkError(null);
       // A pasted link (not one of the user's own sets) is only checked with 7TV now, on submit.
       const pastedSource = !editable.some((x) => x.id === params.sourceId) && !saved;
-      if (pastedSource) {
-        const found = await api.fetchSetInfo(params.sourceId, t).catch(() => null);
-        if (!found) {
+      try {
+        // Only a missing set (null) is the link's fault; a failed request is reported like any other, below.
+        if (pastedSource && !(await api.fetchSetInfo(params.sourceId, t))) {
           setSourceLinkError("No emote set found at that link.");
-          setLoading(false);
           return;
         }
-      }
-      try {
         const [source, target, sourceEmotes, targetEmotes] = await Promise.all([
           api.fetchSetInfo(params.sourceId, t),
           api.fetchSetInfo(params.targetId, t),
@@ -830,7 +823,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   };
   const searchAnyEmote = async (query: string) => {
     const s = sessionRef.current;
-    if (!s) return [];
+    if (!s) return { items: [], hidden: 0 };
     const linkedId = parseEmoteId(query);
     const found = linkedId
       ? [await api.fetchEmoteById(linkedId, s.target.id)].filter((e) => e !== null)
@@ -843,7 +836,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
             targetSetId: s.target.id,
           })
         ).items;
-    return found.filter((e) => canAddTo(e, s.target.ownerId));
+    const items = found.filter((e) => canAddTo(e, s.target.ownerId));
+    return { items, hidden: found.length - items.length };
   };
 
   /** Default search for an emote: its unaliased name, exact match, seasonal tags. Runs once per emote. */
@@ -1942,7 +1936,11 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
                 <span className="muted small">Add at least one tag.</span>
               )}
               {nothingToPrank && <span className="muted small">Both sets are empty.</span>}
-              {loadError && <span className="error small">{loadError}</span>}
+              {loadError && (
+                <span className="error small" role="alert">
+                  <ErrorText message={loadError} />
+                </span>
+              )}
               {sets.length === 0 && (
                 <span className="muted small">
                   You can&apos;t edit any emote sets yet. Create an empty seasonal set on 7tv.app,

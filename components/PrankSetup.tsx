@@ -18,6 +18,12 @@ import { plural } from "@/lib/util";
 
 type Step = "existing" | "prank";
 
+interface EmoteResults {
+  items: SearchResult[];
+  /** Emotes that were found but can't be used: 7TV won't add them to the seasonal set (private or deleted). */
+  hidden: number;
+}
+
 /**
  * The April Fools questions asked once the sets have loaded: what to do with the emotes already in the seasonal
  * set (only when there are any), then which prank. How many emotes the prank covers depends on the first answer, and
@@ -40,7 +46,7 @@ export function PrankSetup({
   mappedCount: number;
   /** Seasonal set names the base set doesn't have. */
   extrasCount: number;
-  search: (query: string) => Promise<SearchResult[]>;
+  search: (query: string) => Promise<EmoteResults>;
   onBack: () => void;
   onDone: (prank: Prank) => void;
 }) {
@@ -183,13 +189,13 @@ function EmotePicker({
   value,
   onChange,
 }: {
-  search: (query: string) => Promise<SearchResult[]>;
+  search: (query: string) => Promise<EmoteResults>;
   value: SearchResult | null;
   onChange: (emote: SearchResult) => void;
 }) {
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState("");
-  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [results, setResults] = useState<EmoteResults | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -207,8 +213,8 @@ function EmotePicker({
     }
   };
 
-  const shown =
-    value && !results?.some((r) => r.id === value.id) ? [value, ...(results ?? [])] : results;
+  const items = results?.items ?? [];
+  const shown = value && !items.some((r) => r.id === value.id) ? [value, ...items] : items;
   return (
     <div className="stack emote-picker">
       <Form
@@ -225,7 +231,7 @@ function EmotePicker({
           Search
         </Button>
       </Form>
-      {shown && shown.length > 0 && (
+      {shown.length > 0 && (
         <RadioGroup
           className="emote-options"
           value={value?.id ?? null}
@@ -245,7 +251,7 @@ function EmotePicker({
           ))}
         </RadioGroup>
       )}
-      {(searching || error || shown?.length === 0) && (
+      {(searching || error || results?.items.length === 0) && (
         <div className="muted small status" aria-live="polite">
           {searching ? (
             "Searching…"
@@ -258,6 +264,8 @@ function EmotePicker({
                 Retry
               </Button>
             </>
+          ) : results?.hidden ? (
+            "Only private or deleted emotes found."
           ) : (
             "No emotes found."
           )}

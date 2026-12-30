@@ -399,7 +399,7 @@ export function MappingFocus({
           <>
             {search.via === "link" ? (
               !items.length && search.hidden ? (
-                "The linked emote is private."
+                "The linked emote is private or deleted."
               ) : (
                 "Linked emote"
               )
