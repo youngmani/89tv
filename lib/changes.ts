@@ -120,16 +120,19 @@ export async function removeEntry(set: TargetSet, old: SetEmote): Promise<Remove
 /**
  * Replaces an entry with another emote under the same name. 7TV can't do this in one step, so the old one is removed
  * first, and put back if the new one can't be added. The caller must have a record of `old` stored before calling this,
- * and keep it if the result is "empty" or "unknown": the set may then hold nothing under the name.
+ * and keep it if the result is "empty" or "unknown": the set may then hold nothing under the name. `onRemoved` is called
+ * halfway, once the old one is out.
  */
 export async function swapEntry(
   set: TargetSet,
   old: SetEmote,
   next: Omit<NewEntry, "alias">,
+  onRemoved?: () => void,
 ): Promise<SwapResult> {
   const { alias } = old;
   const removed = await removeEntry(set, old);
   if (removed.kind !== "done") return removed;
+  onRemoved?.();
 
   const added = await addEntry(set, { ...next, alias }, old);
   if (added.kind === "done") return added;

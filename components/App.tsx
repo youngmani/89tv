@@ -329,6 +329,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
   const [run, setRun] = useState<string[] | null>(null);
   /** Estimated time left on the save in progress, in ms; re-estimated from the actual pace after each change. */
   const [runLeft, setRunLeft] = useState(0);
+  /** The adds and removes the save consists of, and how many are done. A swap is one of each. */
+  const [runRequests, setRunRequests] = useState({ done: 0, total: 0 });
   const [filter, setFilter] = useState<Filter>("all");
   const [listOpen, setListOpen] = useState(false);
   /** The "Copy seasonal picks" modal. */
@@ -1236,7 +1238,11 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
       setRunLeft(estimate);
       const gap = changeDelay(requestCount);
       const timeLeftAfter = trackTimeLeft(requestCount, estimate);
-      const progressed = (requests: number) => setRunLeft(timeLeftAfter(requests));
+      setRunRequests({ done: 0, total: requestCount });
+      const progressed = (requests: number) => {
+        setRunLeft(timeLeftAfter(requests));
+        setRunRequests(({ done, total }) => ({ done: done + requests, total }));
+      };
       setRun([...toRemove, ...toAdd, ...toSwap].map((r) => r.alias));
       setApplyStates((prev) => {
         const next = { ...prev };
@@ -1328,7 +1334,11 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
         };
         setState(alias, { state: "running" });
         journal(s, alias, { ...old.flags, emote: old.emote });
-        const result = await swapEntry(target, old, { emote, flags });
+        let requestsLeft = 2;
+        const result = await swapEntry(target, old, { emote, flags }, () => {
+          requestsLeft--;
+          progressed(1);
+        });
         // Otherwise the name is (or may be) empty, so the record of the old emote stays.
         if (result.kind !== "empty" && result.kind !== "unknown") journal(s, alias, null);
         const oldName = old.emote.defaultName;
@@ -1362,7 +1372,7 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
             unknown(alias, result.error);
             break;
         }
-        progressed(2);
+        progressed(requestsLeft);
         await sleep(gap);
       }
 
@@ -1648,8 +1658,8 @@ export function App({ headerAction }: { headerAction?: React.ReactNode }) {
               <ProgressBar
                 className="progress"
                 aria-label={`Saving to ${targetName}`}
-                value={runDone}
-                maxValue={run?.length || 1}
+                value={runRequests.done}
+                maxValue={runRequests.total || 1}
                 valueLabel={`${runDone} of ${plural(run?.length ?? 0, "change")}`}
               >
                 {({ percentage, valueText }) => (
